@@ -1,0 +1,7 @@
+# Safe patch snippet for dsh `web` profile ONLY.
+# Replace <INSTALL_DIR> with your local checkout path (install.ps1 fills this automatically).
+- insert:
+    - id: karpathy-kb
+      name: "<INSTALL_DIR>/plugins/karpathy-kb"
+      config:
+        baseUrl: "http://127.0.0.1:18765"

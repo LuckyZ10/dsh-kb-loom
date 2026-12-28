@@ -1,0 +1,13 @@
+{
+  "name": "dsh-kb-loom",
+  "version": "0.2.3",
+  "type": "module",
+  "main": "./plugins/karpathy-kb/index.js",
+  "description": "Weave papers, whole figures/tables, and live Q&A into a self-evolving knowledge constellation on DeepSeek Harness (dsh).",
+  "keywords": ["dsh", "deepseek-harness", "cordis", "knowledge-base", "wiki", "research"],
+  "dsh": {
+    "plugin": {
+      "entry": "./plugins/karpathy-kb/index.js"
+    }
+  }
+}

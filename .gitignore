@@ -1,0 +1,36 @@
+# Dependencies & build
+node_modules/
+dist/
+dist-stable/
+build/
+.vite/
+
+# Local runtime & user vault data
+.test-vault/
+vault_demo/
+.index/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+.env
+.env.*
+!.env.example
+secrets/
+.ssot-denylist.txt
+tmp/
+logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
