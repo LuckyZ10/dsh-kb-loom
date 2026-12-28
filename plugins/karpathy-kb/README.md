@@ -5,8 +5,8 @@ Zero-Fork **Cordis** plugin bridge connecting **DeepSeek Harness (`dsh`)** to th
 > **Safety rule**: Test on the `web` profile ONLY before mounting into your daily `desktop` profile.
 
 ## Registered Capabilities (`apply(ctx, config)`)
-- **Single-exit tool `kb_chief`** (`inject = ["tools"]`) — reversible disposer on unload.
-- **Native slash command `/kb`** (via optional `ctx.inject(["commands"])` so minimal headless bundles stay safe).
+- **Native slash command `/kb`** (registered FIRST via optional `ctx.inject(["commands"])` and isolated from tool registration).
+- **Single-exit tool `kb_chief`** (`inject = ["tools"]`) with explicit `output { schema, render }` (required by `dsh-tools` `0.4.0-rc.1+`) and 15s `AbortController` timeout.
 
 | Command / Action | FastAPI endpoint (`:18765`) |
 |---|---|
@@ -19,4 +19,4 @@ Zero-Fork **Cordis** plugin bridge connecting **DeepSeek Harness (`dsh`)** to th
 
 ## Mounting into `dsh` `web` Profile
 
-Run `install.ps1` in the `dsh-kb-loom` release repo (recommended), or append the `- insert:` block from `cordis.patch.web.yml` to `~/.dsh/profiles/web/cordis.patch.yml` with `<INSTALL_DIR>` replaced by your actual folder path.
+Run `install.ps1` in the `dsh-kb-loom` repo (recommended — parses & updates `cordis.patch.yml` safely via PyYAML), or manually insert the block from `cordis.patch.web.yml` pointing `name` to the full ESM entry file `.../plugins/karpathy-kb/index.js`.

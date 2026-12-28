@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-APP_VERSION = "0.2.3"
+APP_VERSION = "0.2.4"
 VALID_REASONING_EFFORTS: tuple[str, ...] = ("", "none", "low", "medium", "high", "xhigh", "max")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"

@@ -617,10 +617,27 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
         }
 
     frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-    if frontend_dist.is_dir():
+    if (frontend_dist / "index.html").is_file():
         from fastapi.staticfiles import StaticFiles
 
         app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+    else:
+        from fastapi.responses import HTMLResponse
+
+        @app.get("/", response_class=HTMLResponse)
+        async def frontend_not_built() -> HTMLResponse:
+            return HTMLResponse(
+                content=(
+                    "<html><body style='font-family:sans-serif;padding:40px;line-height:1.6'>"
+                    "<h2>dsh-kb-loom 后端已运行，但尚未构建前端页面（frontend/dist）</h2>"
+                    "<p>请在仓库根目录运行 <code>.\\install.ps1</code>，或手动执行：</p>"
+                    "<pre>cd frontend\nnpm install\nnpm run build</pre>"
+                    "<p>API 健康检查：<a href='/api/health'>/api/health</a> · "
+                    "图书馆接口：<a href='/api/library'>/api/library</a></p>"
+                    "</body></html>"
+                ),
+                status_code=503,
+            )
 
     return app
 

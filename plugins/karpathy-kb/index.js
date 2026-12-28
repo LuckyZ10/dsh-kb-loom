@@ -1,17 +1,19 @@
 /**
- * Zero-Fork dsh (DeepSeek Harness) plugin bridge for Karpathy KB Harness (v0.1.5).
+ * Zero-Fork dsh (DeepSeek Harness) Cordis plugin bridge for dsh-kb-loom (v0.2.4).
  *
  * Design:
- * - Single exit for natural language: ONE tool `kb_chief(action, target, note, content)`.
- * - Deterministic hard trigger: `/kb ...` command parser (zero model guessing).
- * - LLM execution & keys stay inside `dsh` / runtime memory; this plugin delegates KB
- *   storage, library inventory, SQLite FTS5, and live event streaming to FastAPI on :18765.
+ * - Single exit for natural language: ONE tool `kb_chief(action, target, note, content)`
+ *   with explicit `output { schema, render }` required by `dsh-tools`.
+ * - Native slash command `/kb` registered FIRST and isolated from tool registration
+ *   so a failure in one never prevents the other from registering.
+ * - All outbound fetch calls use an AbortController timeout (default 15s) to prevent hangs.
  */
 
 export const name = "karpathy-kb";
 export const inject = ["tools"];
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:18765";
+const DEFAULT_TIMEOUT_MS = 15000;
 
 const VERDICT_TO_DECISION = {
   PASS: "approve",
@@ -50,18 +52,44 @@ export function parseKbCommand(text) {
   return { action: "query", target: rest, note: "" };
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(`karpathy-kb 请求超时（>${timeoutMs}ms）：${url}（请确认本地工作台服务正在运行）`);
+    }
+    throw new Error(`karpathy-kb 无法连接后端 ${url}：${err?.message || String(err)}（请先运行 start.ps1）`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Forward a single-exit `kb_chief` call to the local Karpathy KB Harness FastAPI service.
+ * Forward a single-exit `kb_chief` call to the local dsh-kb-loom FastAPI service.
  */
-export async function dispatchKbChief({ baseUrl = DEFAULT_BASE_URL, action, target = "", note = "", content = "" }) {
+export async function dispatchKbChief({
+  baseUrl = DEFAULT_BASE_URL,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  action,
+  target = "",
+  note = "",
+  content = "",
+}) {
   const root = String(baseUrl).replace(/\/$/, "");
 
   const reqJson = async (method, path, body) => {
-    const res = await fetch(`${root}${path}`, {
-      method,
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    const res = await fetchWithTimeout(
+      `${root}${path}`,
+      {
+        method,
+        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(`karpathy-kb HTTP ${res.status}: ${data.detail || data.error || res.statusText}`);
@@ -105,7 +133,7 @@ export async function dispatchKbChief({ baseUrl = DEFAULT_BASE_URL, action, targ
       const fileContent = content || `# ${filename}\n\n${note}`.trim();
       const fd = new FormData();
       fd.append("file", new Blob([fileContent], { type: "text/markdown" }), filename);
-      const res = await fetch(`${root}/api/ingest`, { method: "POST", body: fd });
+      const res = await fetchWithTimeout(`${root}/api/ingest`, { method: "POST", body: fd }, timeoutMs);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(`karpathy-kb HTTP ${res.status}: ${data.detail || data.error || res.statusText}`);
@@ -149,7 +177,7 @@ export async function dispatchKbChief({ baseUrl = DEFAULT_BASE_URL, action, targ
 export const KB_CHIEF_TOOL_SCHEMA = {
   name: "kb_chief",
   description:
-    "唯一知识库出口工具（Karpathy KB Harness）。支持入库(ingest)、查看图书馆台账(library)、精读提案(deep_read)、体检断链(lint)、证据检索(query)与人工裁定(arbitrate)。",
+    "唯一知识库出口工具（dsh-kb-loom）。支持入库(ingest)、查看图书馆台账(library)、精读提案(deep_read)、体检断链(lint)、证据检索(query)与人工裁定(arbitrate)。",
   parameters: {
     type: "object",
     required: ["action"],
@@ -159,6 +187,11 @@ export const KB_CHIEF_TOOL_SCHEMA = {
       note: { type: "string", description: "补充备注或裁定 verdict（如 PASS/FIX_LATER/REJECT）" },
       content: { type: "string", description: "ingest 时的文本内容（可选）" },
     },
+  },
+  // Required by `dsh-tools` assertToolDefinition (v0.4.0-rc.1+)
+  output: {
+    schema: { type: "object" },
+    render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }],
   },
 };
 
@@ -177,37 +210,33 @@ function formatCommandResult(res) {
 
 export function apply(ctx, config = {}) {
   const baseUrl = config.baseUrl || DEFAULT_BASE_URL;
-  const tools = ctx?.get?.("tools") || ctx?.tools;
+  const timeoutMs = Number(config.timeoutMs) > 0 ? Number(config.timeoutMs) : DEFAULT_TIMEOUT_MS;
   const disposers = [];
 
-  if (tools && typeof tools.register === "function") {
-    const dispose = tools.register({
-      ...KB_CHIEF_TOOL_SCHEMA,
-      execute: (args) => dispatchKbChief({ baseUrl, ...(args || {}) }),
-    });
-    if (typeof dispose === "function") disposers.push(dispose);
-  }
-
-  // Optional native dsh slash command `/kb` via ctx.commands (never breaks headless bundles without commands)
+  // 1) Register native `/kb` slash command FIRST (isolated so tool errors never block commands)
   const registerKbCommand = (targetCtx) => {
-    const commands = targetCtx?.get?.("commands") || targetCtx?.commands;
-    if (!commands || typeof commands.register !== "function") return;
-    const disposeCmd = commands.register({
-      name: "kb",
-      description: "Karpathy KB Harness 唯一入口：/kb library | /kb query <问题> | /kb ingest <文件名> | /kb lint | /kb deep_read <slug>",
-      input: { hint: "[library|query|ingest|lint|deep_read] [target]" },
-      handler: async ({ rawInput = "", signal } = {}) => {
-        if (signal?.aborted) signal.throwIfAborted();
-        const parsed = parseKbCommand(`/kb ${String(rawInput || "").trim()}`);
-        try {
-          const res = await dispatchKbChief({ baseUrl, ...parsed });
-          return { kind: "success", text: formatCommandResult(res) };
-        } catch (err) {
-          return { kind: "error", text: `karpathy-kb 调用失败：${err?.message || String(err)}` };
-        }
-      },
-    });
-    if (typeof disposeCmd === "function") disposers.push(disposeCmd);
+    try {
+      const commands = targetCtx?.get?.("commands") || targetCtx?.commands;
+      if (!commands || typeof commands.register !== "function") return;
+      const disposeCmd = commands.register({
+        name: "kb",
+        description: "dsh-kb-loom 唯一入口：/kb library | /kb query <问题> | /kb ingest <文件名> | /kb lint | /kb deep_read <slug>",
+        input: { hint: "[library|query|ingest|lint|deep_read] [target]" },
+        handler: async ({ rawInput = "", signal } = {}) => {
+          if (signal?.aborted) signal.throwIfAborted();
+          const parsed = parseKbCommand(`/kb ${String(rawInput || "").trim()}`);
+          try {
+            const res = await dispatchKbChief({ baseUrl, timeoutMs, ...parsed });
+            return { kind: "success", text: formatCommandResult(res) };
+          } catch (err) {
+            return { kind: "error", text: `karpathy-kb 调用失败：${err?.message || String(err)}` };
+          }
+        },
+      });
+      if (typeof disposeCmd === "function") disposers.push(disposeCmd);
+    } catch (err) {
+      console.error("[karpathy-kb] failed to register /kb command:", err?.message || err);
+    }
   };
 
   if (typeof ctx?.inject === "function") {
@@ -219,6 +248,20 @@ export function apply(ctx, config = {}) {
     }
   } else {
     registerKbCommand(ctx);
+  }
+
+  // 2) Register `kb_chief` tool separately (isolated in try/catch)
+  try {
+    const tools = ctx?.get?.("tools") || ctx?.tools;
+    if (tools && typeof tools.register === "function") {
+      const disposeTool = tools.register({
+        ...KB_CHIEF_TOOL_SCHEMA,
+        execute: (args) => dispatchKbChief({ baseUrl, timeoutMs, ...(args || {}) }),
+      });
+      if (typeof disposeTool === "function") disposers.push(disposeTool);
+    }
+  } catch (err) {
+    console.error("[karpathy-kb] failed to register kb_chief tool:", err?.message || err);
   }
 
   return () => {

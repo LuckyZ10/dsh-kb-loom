@@ -23,7 +23,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [doctorStatus, setDoctorStatus] = useState<string>("checking");
   const [runMode, setRunMode] = useState<string>("checking");
-  const [appVersion, setAppVersion] = useState<string>("0.2.3");
+  const [appVersion, setAppVersion] = useState<string>("0.2.4");
   const [activeProviderId, setActiveProviderId] = useState<string>("mock");
   const [pendingOpenNodeId, setPendingOpenNodeId] = useState<string | null>(null);
   const [courseSlug, setCourseSlug] = useState<string | null>(null);

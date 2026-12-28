@@ -8,7 +8,7 @@
 
 将零散论文、完整图表/表格、划选问答与课程微课，**编织成一张活体知识星系**（零 Fork 挂载至 `dsh`）。
 
-![Version](https://img.shields.io/badge/version-v0.2.3-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.2.4-2563eb?style=flat-square)
 ![Plugin](https://img.shields.io/badge/dsh-Zero--Fork_Plugin-7c3aed?style=flat-square)
 ![Local First](https://img.shields.io/badge/storage-Local_First_SQLite-16a34a?style=flat-square)
 ![Security](https://img.shields.io/badge/secrets-Env_Only_Zero_Disk-0f766e?style=flat-square)
@@ -24,7 +24,7 @@
 ## ⚡ 3 种极简安装方式（任选其一）
 
 ### 方式 1 · 一句提示词安装（最省心，直接复制发给 `dsh` 或 AI 助手）
-> 帮我安装并验证 `https://github.com/LuckyZ10/dsh-kb-loom`：克隆后运行 `install.ps1`（独立知识库默认放到 `$HOME\KB-Loom`，仅挂载 `dsh` 的 `web` profile），完成后告诉我启动地址。
+> 帮我安装并验证 `https://github.com/LuckyZ10/dsh-kb-loom`：克隆后运行 `.\install.ps1 -VaultPath "$HOME\KB-Loom" -Port 18765`（仅挂载 `dsh` 的 `web` profile，不动 `desktop` profile），再运行 `.\start.ps1` 启动并验证 `/kb library` 与首页 200。
 
 ### 方式 2 · `dsh` 官方一行命令 / Plugins 界面添加
 ```powershell
@@ -32,15 +32,23 @@ dsh plugin --profile web add "github:LuckyZ10/dsh-kb-loom#main"
 ```
 也可在 `dsh` 左侧 **Plugins → Add plugin** 直接粘贴 `github:LuckyZ10/dsh-kb-loom#main`。
 
-> 首次启用本地 FastAPI / 图谱工作台时，在插件目录执行一次 `.\install.ps1` 安装 Python 依赖并用 `.\start.ps1` 启动即可。
+> 若后端使用非默认端口（默认 `18765`），请在 `~/.dsh/profiles/web/cordis.patch.yml` 中将 `karpathy-kb` 的 `config.baseUrl` 同步改为对应地址（如 `http://127.0.0.1:18766`）；首次启用本地工作台请先运行一次 `.\install.ps1` 安装 Python 依赖并用 `.\start.ps1` 启动。
 
 ### 方式 3 · 标准一键脚本（Windows PowerShell）
 ```powershell
 git clone https://github.com/LuckyZ10/dsh-kb-loom.git
 cd dsh-kb-loom
-.\install.ps1          # 可加 -VaultPath "D:\MyKB" 指定知识库目录，或 -SkipDsh 仅装 Web 工作台
+.\install.ps1          # 可加 -VaultPath "D:\MyKB" / -Port 18766 / -SkipDsh
 .\start.ps1
 ```
+
+### 命名对照（方便在 Plugins 面板与日志中识别）
+| 标识 | 名称 | 说明 |
+| --- | --- | --- |
+| 仓库 / 根包 | `dsh-kb-loom` | GitHub 开源仓库与产品名 |
+| Loader 条目 `id` | `karpathy-kb` | `cordis.patch.yml` 中的插件 ID（入口 `plugins/karpathy-kb/index.js`） |
+| 对话工具 / 命令 | `kb_chief` / `/kb` | 单出口工具与原生斜杠命令 |
+| 默认端口 / 目录 | `18765` / `$HOME\KB-Loom` | 可通过 `-Port` 与 `-VaultPath` 或顶栏「`库: ...`」随时修改 |
 
 ---
 
