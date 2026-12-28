@@ -13,6 +13,7 @@
 ![Local First](https://img.shields.io/badge/storage-Local_First_SQLite-16a34a?style=flat-square)
 ![Security](https://img.shields.io/badge/secrets-Env_Only_Zero_Disk-0f766e?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=flat-square)
+![License](https://img.shields.io/badge/License-Apache--2.0-orange?style=flat-square)
 
 *Inspired by Andrej Karpathy's LLM Wiki & structured harness-learning workflows.*
 
@@ -123,3 +124,10 @@ flowchart LR
 
 - **`v0.2.x`（当前）**：稳定 `dsh` 插件挂载、全链路图文消化、图书馆台账、划选重消化与 Vault 目录切换/迁移。
 - **`v0.3.x`**：深度打磨 `paper-tutor` 课程化学习模式（`SUMMARY.md` 表格富渲染、错题复盘、live LLM 精讲考例）。
+
+---
+
+## 📄 开源协议
+
+本项目采用 **[Apache License 2.0](LICENSE)** 开源协议（与 `DS-Bot` 保持一致）。
+Copyright 2026 LuckyZ10.
