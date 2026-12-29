@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, BookMarked, Bot, GitBranch, MessageSquare, ShieldCheck } from "lucide-react";
 import { api, subscribeRunStream } from "./api";
-import { hosted, hostModel } from "./host";
+import { hosted, ModelPicker } from "./host";
 import { ChiefChat } from "./components/ChiefChat";
 import { CourseView } from "./components/CourseView";
 import { KnowledgeGraphView } from "./components/KnowledgeGraphView";
@@ -37,6 +37,8 @@ export function App() {
   const [activeEvents, setActiveEvents] = useState<LiveEvent[]>([]);
   const [latestSlug, setLatestSlug] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [libraryRevision, refreshLibrary] = useState(0);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -89,6 +91,10 @@ export function App() {
   }, [refreshHealth, refreshMetadata]);
 
   const pushMsg = useCallback((msg: Omit<ChatMessage, "id" | "ts">) => {
+    if (hosted) {
+      if (msg.sender === "chief" && !msg.runId) setNotice(msg.text);
+      return;
+    }
     setMessages((prev) => [...prev, { ...msg, id: `${Date.now()}-${Math.random()}`, ts: nowClock() }]);
   }, []);
 
@@ -98,6 +104,8 @@ export function App() {
       setActiveRunId(runId);
       setActivePipeline(pipeline);
       setActiveStatus("running");
+      setNotice("");
+      refreshLibrary(v => v + 1);
       setActiveEvents([]);
       if (slug) setLatestSlug(slug);
 
@@ -115,6 +123,7 @@ export function App() {
               needsHuman: { runId, evidence: ev.evidence },
             });
           } else if (ev.type === "run_end") {
+            refreshLibrary(v => v + 1);
             setActiveStatus("done");
             const summary = (ev.extra?.summary as string) || ev.callout || "任务已完成。";
             const evSlug = (ev.extra?.slug as string) || slug;
@@ -122,6 +131,8 @@ export function App() {
             pushMsg({ sender: "chief", text: summary, runId, pipeline, slug: evSlug });
             refreshMetadata();
           } else if (ev.type === "error") {
+            if (hosted) setNotice(ev.callout || "任务中断，请查看实时管线。");
+            refreshLibrary(v => v + 1);
             setActiveStatus("error");
             pushMsg({ sender: "chief", text: ev.callout || "管线异常中断，可点击 Resume 续跑。", runId, pipeline });
             refreshMetadata();
@@ -135,6 +146,25 @@ export function App() {
     },
     [pushMsg, refreshMetadata]
   );
+
+  // A command can start ingestion before this session's panel is mounted.
+  useEffect(() => {
+    if (!hosted) return;
+    let disposed = false;
+    const sync = async () => {
+      try {
+        const { runs: latest } = await api.listRuns();
+        if (disposed || unsubRef.current && activeStatus === "running") return;
+        const pending = latest.find(r => r.status === "running" || r.status === "waiting_human");
+        if (pending && pending.run_id !== activeRunId) attachRun(pending.run_id, pending.pipeline);
+        else refreshLibrary(v => v + 1);
+      } catch { /* The health badge already reports a disconnected worker. */ }
+    };
+    if (!activeRunId) void sync();
+    window.addEventListener("focus", sync);
+    return () => { disposed = true; window.removeEventListener("focus", sync); };
+  }, [activeRunId, activeStatus, attachRun]);
+  useEffect(() => () => unsubRef.current?.(), []);
 
   const handleUploadFile = async (file: File) => {
     setBusy(true);
@@ -263,10 +293,7 @@ export function App() {
         <div className="brand">
           <strong className="brand-title">KB Loom</strong>
           <span className="badge primary mono">v{appVersion}</span>
-          {hosted ? <span className={`badge ${runMode === "offline" || !hostModel ? "warn" : "success"}`}
-            title="使用当前 DSH 会话选择的模型，切换模型后下次调用生效">
-            {runMode === "offline" ? "连接中断，请重开标签" : hostModel ? "DSH · " + hostModel : "请在 DSH 选择模型"}
-          </span> : <><span className={`badge ${doctorStatus === "ok" ? "success" : "warn"}`}>
+          {hosted ? <ModelPicker offline={runMode === "offline"} /> : <><span className={`badge ${doctorStatus === "ok" ? "success" : "warn"}`}>
             <ShieldCheck size={11} /> doctor: {doctorStatus}
           </span>
           <ProviderPopover
@@ -311,6 +338,8 @@ export function App() {
         </button>}
       </header>
 
+      {notice && <div className="lib-toast" role="alert">{notice}
+        <button className="btn sm" onClick={() => setNotice("")}>关闭</button></div>}
       <MiniProgressBar
         runId={activeRunId}
         pipeline={activePipeline}
@@ -342,6 +371,7 @@ export function App() {
           )}
           {tab === "library" && (
             <LibraryView
+              revision={libraryRevision}
               onReingest={(slug, runId) => attachRun(runId, "fast_ingest", slug)}
               onDeepRead={handleDeepRead}
               onUploadPrimary={handleUploadFile}

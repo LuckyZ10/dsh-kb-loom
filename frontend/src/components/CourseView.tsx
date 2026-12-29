@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -11,7 +11,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { ArrowLeft, BookOpen, CheckCircle2, Circle, GraduationCap, RefreshCw, Sparkles, X } from "lucide-react";
-import { api } from "../api";
+import { api, type CourseJob } from "../api";
 import type { CourseLessonMeta, CourseResponse, FigureRef } from "../types";
 import { MarkdownView } from "./KnowledgeGraphView";
 import { hosted, PaperImage, sendQuestion } from "../host";
@@ -67,6 +67,8 @@ export function CourseView({ slug, onBack }: Props) {
   const [course, setCourse] = useState<CourseResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [job, setJob] = useState<CourseJob>({ state: "idle" });
+  const lessonRequest = useRef(0);
   const [activeView, setActiveView] = useState<"summary" | string>("summary");
   const [lessonContent, setLessonContent] = useState<string>("");
   const [lightboxFig, setLightboxFig] = useState<FigureRef | null>(null);
@@ -90,12 +92,52 @@ export function CourseView({ slug, onBack }: Props) {
   }, [slug, activeView]);
 
   useEffect(() => {
-    loadCourse();
+    let active = true;
+    void loadCourse();
+    if (hosted) api.courseStatus(slug).then(status => {
+      if (!active) return;
+      setJob(status);
+      if (status.state === "running") setGenerating(true);
+      if (status.error) setError(status.error);
+    }).catch(() => {});
+    return () => { active = false; };
   }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!hosted || !generating || job.state !== "running") return;
+    let active = true;
+    const poll = window.setTimeout(async () => {
+      try {
+        const status = await api.courseStatus(slug);
+        if (!active) return;
+        setJob(status);
+        if (status.state !== "running") {
+          setGenerating(false);
+          if (status.state === "done") {
+            setActiveView("summary");
+            setQuote("");
+            setLessonContent("");
+            await loadCourse();
+          } else setError(status.error || "任务已停止，请重新生成课程。");
+        }
+      } catch {
+        if (active) {
+          setGenerating(false);
+          setError("暂时无法获取课程进度。请重新打开课程查看结果。");
+        }
+      }
+    }, 1200);
+    return () => { active = false; clearTimeout(poll); };
+  }, [job, generating, slug, loadCourse]);
 
   const handleGenerate = async () => {
     setGenerating(true);
     setError("");
+    if (hosted) {
+      try { setJob(await api.startCourse(slug)); }
+      catch (e) { setGenerating(false); setError(String(e)); }
+      return;
+    }
     try {
       const res = await api.generateCourse(slug);
       setCourse(res);
@@ -109,10 +151,12 @@ export function CourseView({ slug, onBack }: Props) {
   };
 
   const openLesson = async (lessonId: string) => {
+    const request = ++lessonRequest.current;
+    setLessonContent("");
     setActiveView(lessonId);
     try {
       const res = await api.getCourseLesson(slug, lessonId);
-      setLessonContent(res.content);
+      if (request === lessonRequest.current) setLessonContent(res.content);
     } catch (e) {
       setError(String(e));
     }
@@ -201,6 +245,11 @@ export function CourseView({ slug, onBack }: Props) {
       </div>
 
       {error && <div className="provider-feedback err" style={{ margin: "10px 18px 0" }}>{error}</div>}
+      {hosted && generating && <div className="course-job" role="status">
+        <progress aria-label="课程生成中" />
+        <span>{job.chars ? `已收到 ${job.chars} 个输出字符` : "正在等待 DSH 模型输出"} · {job.elapsed ?? 0} 秒</span>
+        <small>可先返回图书馆，稍后再打开本课程查看进度。</small>
+      </div>}
 
       {loading ? (
         <div className="card small-muted" style={{ margin: 24, textAlign: "center", padding: 40 }}>
@@ -209,11 +258,10 @@ export function CourseView({ slug, onBack }: Props) {
       ) : !course?.exists ? (
         <div className="course-empty card">
           <GraduationCap size={36} color="#2563eb" />
-          <h2 style={{ margin: "8px 0 4px", fontSize: 18 }}>把这篇论文变成「harness-learning」式互动课程</h2>
+          <h2 style={{ margin: "8px 0 4px", fontSize: 18 }}>用四节微课读懂这篇论文</h2>
           <div className="small-muted" style={{ maxWidth: 520, lineHeight: 1.65 }}>
-            基于现有 <code>paper-tutor</code> Skill（挂载于 <code>Writer Bot</code>，<strong>不新建 Bot</strong>、零新数据库表），
-            生成 <code>raw/papers/{slug}/course/</code>：包含 <strong>L1 前置背景 → L2 核心机制 → L3 实验与证据 → L4 局限与迁移</strong>
-            四层 DAG 学习树、一页速查 <code>SUMMARY.md</code> 与可交互 <code>Figure/Table</code> 浮图。
+            从背景和机制读到实验证据，再判断结论的适用范围。每节带自测题，另附一页速查。
+            {hosted && " 生成课程会使用上方选定的 DSH 模型。"}
           </div>
           <button className="btn primary" style={{ marginTop: 14 }} onClick={handleGenerate} disabled={generating}>
             <Sparkles size={14} /> {generating ? "正在生成…" : "一键生成 4 层微课"}
@@ -221,6 +269,12 @@ export function CourseView({ slug, onBack }: Props) {
         </div>
       ) : (
         <div className="course-body">
+          {hosted && <nav className="lesson-switch" aria-label="切换课程章节">
+            {lessons.map((lesson, i) => <button key={lesson.id} title={lesson.title}
+              aria-pressed={activeView === lesson.id} onClick={() => openLesson(lesson.id)}>
+              {completedSet.has(lesson.id) ? "✓" : lesson.tier} {["背景", "机制", "证据", "迁移"][i]}
+            </button>)}
+          </nav>}
           <div className="course-dag-pane">
             <ReactFlow
               nodes={rfNodes}
@@ -236,7 +290,8 @@ export function CourseView({ slug, onBack }: Props) {
             </ReactFlow>
           </div>
 
-          <div className="course-reader-pane" onMouseUp={() => {
+          <div className="course-reader-pane" onMouseUp={e => {
+            if (!(e.target as HTMLElement).closest(".course-reader-card")) return;
             const selection = window.getSelection()?.toString().trim();
             if (selection) setQuote(selection.slice(0, 3200));
           }}>
@@ -247,7 +302,7 @@ export function CourseView({ slug, onBack }: Props) {
               setReceipt("");
               try {
                 const context = activeView === "summary" ? course.summary_md : lessonContent;
-                await sendQuestion(slug + " / " + activeView, quote || context || "", question);
+                await sendQuestion((course.curriculum?.title || slug) + " / " + activeView, quote || context || "", question, quote ? context : "");
                 setReceipt("已发送到当前 DSH 会话。");
                 setQuestion("");
                 setQuote("");

@@ -20,17 +20,117 @@ window.__ModuleLoader__.load({
       return data;
     }
 
+    function BookIcon({ size = 24, className, outline = false, smiling = false }) {
+      const ink = outline ? "currentColor" : "#142b54";
+      const paper = outline ? "none" : "#fff8df";
+      const stroke = outline ? 3.4 : 2.8;
+      const line = (d, fill = "none") => h("path", { d, fill });
+      const eye = x => smiling ? line("M" + (x - 2) + " 26q2-4 4 0") :
+        h("ellipse", { cx: x, cy: 25, rx: 2.2, ry: 3.2, fill: ink, stroke: "none" });
+      return h("svg", { width: size, height: size, className, viewBox: "0 0 60 60", fill: "none",
+        stroke: ink, strokeWidth: stroke, strokeLinejoin: "round", strokeLinecap: "round", "aria-hidden": true },
+        line("M12 34Q7 23 12 9l10 5q8-3 16 0l10-5q5 14 0 25", paper),
+        eye(22), eye(38), line("M28 28q2 3 4 0"),
+        line("M5 33q14-4 25 4 11-8 25-4l-2 18q-13-3-23 3-10-6-23-3Z", outline ? "none" : "#6495ff"),
+        line("M30 38v15"), line("M12 39q5-1 11 2M37 41q5-3 11-2"),
+        !outline && line("M23 5q6 0 7-4 1 4 7 4-6 1-7 6-1-5-7-6Z", "#65eed2"),
+        !outline && line("M3 37q1-5 7-3 4 4-1 8-6 1-6-5Zm54 0q-1-5-7-3-4 4 1 8 6 1 6-5Z", paper));
+    }
+
     function Button({ toggleLoom }) {
-      return h("button", { type: "button", title: "打开或收起 KB Loom", "aria-label": "KB Loom",
-        onClick: toggleLoom, style: { ...control, display: "inline-flex", alignItems: "center", gap: 5,
-          whiteSpace: "nowrap", height: 28, padding: "0 8px", fontSize: 12, fontWeight: 600 } },
-        h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-          strokeWidth: 1.8, strokeLinejoin: "round", "aria-hidden": true },
-          h("path", { d: "M2 5q6 0 10 3 4-3 10-3v14q-6 0-10 3-4-3-10-3ZM12 8v14M12 1v4M10 3h4" })),
-        "KB Loom");
+      return h("button", { type: "button", title: "小书灵 · 打开或收起 KB Loom", "aria-label": "KB Loom",
+        onClick: toggleLoom, style: { ...control, display: "inline-grid", placeItems: "center",
+          height: 30, width: 32, padding: 0, border: "none" } }, h(BookIcon, { outline: true, size: 25 }));
+    }
+
+    const petKey = "dsh-kb-loom/spirit-v1";
+    function readPet() {
+      try { return JSON.parse(localStorage.getItem(petKey)) || {}; } catch { return {}; }
+    }
+    function storePet(preferences) {
+      try { localStorage.setItem(petKey, JSON.stringify(preferences)); } catch { /* in-memory only */ }
+      window.dispatchEvent(new CustomEvent(petKey, { detail: preferences }));
+    }
+    function usePet() {
+      const [pet, setPet] = useState(readPet);
+      useEffect(() => {
+        const change = e => setPet(e.detail);
+        window.addEventListener(petKey, change);
+        return () => window.removeEventListener(petKey, change);
+      }, []);
+      return pet;
+    }
+    const bounded = (x, y) => ({
+      x: Math.max(6, Math.min(innerWidth - 58, Number.isFinite(x) ? x : innerWidth - 71)),
+      y: Math.max(52, Math.min(innerHeight - 58, Number.isFinite(y) ? y : innerHeight - 174)),
+    });
+
+    function Spirit({ toggleLoom }) {
+      const pet = usePet();
+      const [pos, setPos] = useState(() => bounded(pet.x, pet.y));
+      const [hover, setHover] = useState(false);
+      const [dragging, setDragging] = useState(false);
+      const [tip, setTip] = useState("");
+      const pointer = useRef(null), moved = useRef(false), timer = useRef(null);
+      useEffect(() => {
+        const align = () => setPos(bounded(pet.x, pet.y));
+        align();
+        window.addEventListener("resize", align);
+        return () => {
+          window.removeEventListener("resize", align);
+          clearTimeout(timer.current);
+        };
+      }, [pet]);
+      if (pet.hidden) return null;
+      const finish = e => {
+        const origin = pointer.current;
+        if (e.pointerId !== origin?.id) return;
+        pointer.current = null;
+        setDragging(false);
+        if (moved.current) storePet({ ...pet, ...pos });
+      };
+      const label = "小书灵 · KB Loom";
+      return h("button", {
+        type: "button", "aria-label": "小书灵 · 打开或收起 KB Loom，可拖动",
+        onPointerEnter: () => setHover(true), onPointerLeave: () => setHover(false),
+        onPointerDown: e => {
+          if (e.button !== 0 || !e.isPrimary) return;
+          moved.current = false;
+          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, pos };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        },
+        onPointerMove: e => {
+          const origin = pointer.current;
+          if (origin?.id !== e.pointerId) return;
+          const dx = e.clientX - origin.x, dy = e.clientY - origin.y;
+          if (!moved.current && Math.hypot(dx, dy) < 5) return;
+          moved.current = true;
+          setDragging(true);
+          setTip("");
+          setPos(bounded(origin.pos.x + dx, origin.pos.y + dy));
+        },
+        onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish,
+        onClick: e => {
+          if (moved.current && e.detail !== 0) return;
+          clearTimeout(timer.current);
+          setTip(toggleLoom() ? "" : "请先打开一个 DSH 会话");
+          timer.current = setTimeout(() => setTip(""), 2600);
+        },
+        style: { position: "fixed", left: pos.x, top: pos.y, width: 52, height: 52, display: "grid",
+          placeItems: "center", border: "none", padding: 0, borderRadius: 16, background: "none",
+          filter: "drop-shadow(0 2px 1px #ffffffa0) drop-shadow(0 3px 6px #12264a40)",
+          userSelect: "none", touchAction: "none", pointerEvents: "auto", cursor: dragging ? "grabbing" : "grab" },
+      }, h(BookIcon, { size: 52, smiling: hover || dragging }),
+      (tip || hover) && !dragging && h("span", { role: "status", style: {
+        position: "absolute", ...(pos.x < innerWidth / 2 ? { left: 0 } : { right: 0 }),
+        ...(pos.y > 85 ? { bottom: "100%" } : { top: "100%" }),
+        pointerEvents: "none", whiteSpace: "nowrap", background: "#182944", color: "#fff",
+        padding: "6px 10px", fontSize: 12, borderRadius: 10,
+      } }, tip || label));
     }
 
     function Settings() {
+      const pet = usePet();
       const [values, setValues] = useState(null);
       const [notice, setNotice] = useState("");
       const [busy, setBusy] = useState(false);
@@ -54,16 +154,21 @@ window.__ModuleLoader__.load({
         field("首选端口（占用时自动选择空闲端口）", "port", "number"),
         h("label", null, h("input", { type: "checkbox", checked: values.autoStart,
           onChange: e => setValues({ ...values, autoStart: e.target.checked }) }), " 首次打开或调用工具时自动启动后端"),
+        h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } },
+          h("label", null, h("input", { type: "checkbox", checked: !pet.hidden,
+            onChange: e => storePet({ ...pet, hidden: !e.target.checked }) }), " 显示可拖动的小书灵"),
+          h("button", { type: "button", style: control, onClick: () => storePet({}) }, "复位小书灵")),
         h("small", null, "更换目录不会搬移文件。模型由当前 DSH 会话提供，消化论文会使用所选模型的额度。"),
         h("div", null, h("button", { type: "submit", style: primary, disabled: busy }, busy ? "保存中…" : "保存设置")),
         h("p", { role: "status" }, notice));
     }
 
-    function Panel({ loomSession, sendLoom }) {
+    function Panel({ loomSession, sendLoom, watchLoomModels }) {
       const [info, setInfo] = useState(null);
       const [error, setError] = useState("");
       const [attempt, retry] = useState(0);
       const channel = useRef(null);
+      const unwatch = useRef(null);
       useEffect(() => {
         let active = true;
         setInfo(null);
@@ -76,12 +181,14 @@ window.__ModuleLoader__.load({
           setInfo(null);
           setError("配置已更新，请重新打开工作台。");
           channel.current?.close();
+          unwatch.current?.();
         };
         window.addEventListener("kb-loom:settings", changed);
         return () => {
           active = false;
           window.removeEventListener("kb-loom:settings", changed);
           channel.current?.close();
+          unwatch.current?.();
         };
       }, [loomSession, attempt]);
       if (!info) return h("div", { style: { padding: 26, lineHeight: 1.7 } },
@@ -89,9 +196,19 @@ window.__ModuleLoader__.load({
         error && h("button", { style: primary, onClick: () => retry(n => n + 1) }, "启动并打开"));
       function connect(event) {
         channel.current?.close();
+        unwatch.current?.();
         const { port1, port2 } = new MessageChannel();
         channel.current = port1;
         port1.onmessage = async ({ data }) => {
+          if (data?.type === "model") {
+            try {
+              const { pinned } = await call({ action: "model", sessionId: loomSession, selection: data.selection });
+              port1.postMessage({ type: "model-saved", id: data.id, ok: true, pinned });
+            } catch {
+              port1.postMessage({ type: "model-saved", id: data.id, ok: false });
+            }
+            return;
+          }
           if (data?.type !== "question" || typeof data.text !== "string" || !data.text.trim() || data.text.length > 12000) return;
           try {
             await sendLoom(data.text);
@@ -101,8 +218,9 @@ window.__ModuleLoader__.load({
           }
         };
         event.currentTarget.contentWindow.postMessage({
-          type: "kb-loom:init", ticket: info.ticket, model: info.model,
+          type: "kb-loom:init", ticket: info.ticket, model: info.model, pinned: info.pinned,
         }, info.baseUrl, [port2]);
+        unwatch.current = watchLoomModels(snapshot => port1.postMessage({ type: "models", ...snapshot }));
       }
       return h("iframe", {
         title: "KB Loom", src: info.baseUrl + "/?dsh=1", onLoad: connect, referrerPolicy: "no-referrer",
@@ -116,20 +234,42 @@ window.__ModuleLoader__.load({
         () => ctx.slots.register({ name, ...options }, View)));
       ctx.effect(() => ctx.sidebarRightTabs.register({
         id, kind: id, title: () => "KB Loom", keepMounted: true,
+        guide: [{ id: "open", order: 35, title: () => "KB Loom",
+          description: () => "图书馆、知识图谱与四层课程", icon: BookIcon }],
       }));
       slot("plugins.bundle.config", { key: id }, Settings);
+      function toggleLoom() {
+        const bar = ctx.sidebarRight, current = bar.active();
+        try {
+          if (current?.kind === id && bar.isExpanded()) bar.hide(current.id);
+          else bar.openTab(id);
+          return true;
+        } catch { return false; }
+      }
+      slot("shell.overlay", { id: id + ".spirit", inject: () => ({ toggleLoom }) }, Spirit);
       slot("conversation.session.header.utilities", {
-        id, order: 18, inject: () => ({
-          toggleLoom() {
-            const bar = ctx.sidebarRight, current = bar.active();
-            if (current?.kind === id && bar.isExpanded()) bar.hide(current.id);
-            else bar.openTab(id);
-          },
-        }),
+        id, order: 18, inject: () => ({ toggleLoom }),
       }, Button);
       slot("sidebar.right.pane.tab", {
         key: id, inject: sessionId => ({
           loomSession: sessionId,
+          watchLoomModels(report) {
+            const directory = ctx.get("modelDirectories")?.directoryFor(sessionId);
+            const store = directory?.store ?? ctx.sessions.binding(sessionId)?.session.projections.faceOf("modelSelection");
+            if (!store) return;
+            const update = () => {
+              const state = store.getSnapshot();
+              if (!state) return;
+              const current = state.current ?? state.next ?? state.lastUsed;
+              const groups = (state.groups || []).map(group => ({
+                provider: group.id, name: group.name,
+                models: group.models.map(model => ({ id: model.id, name: model.name })),
+              }));
+              report({ model: current?.model, groups });
+            };
+            update();
+            return store.subscribe(update);
+          },
           async sendLoom(text) {
             const conversation = ctx.sessions.scope(sessionId)?.get("conversation");
             if (!conversation) throw new Error("会话未激活");

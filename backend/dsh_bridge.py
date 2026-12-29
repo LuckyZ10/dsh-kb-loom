@@ -20,12 +20,14 @@ class HostUnavailable(RuntimeError):
 
 
 _session: ContextVar[str] = ContextVar("dsh_session", default="")
+course_progress: ContextVar[dict[str, Any] | None] = ContextVar("course_progress", default=None)
 
 
 class HostBridge:
     def __init__(self) -> None:
         self.tickets: set[str] = set()
         self.pending: dict[str, asyncio.Future] = {}
+        self.progress: dict[str, dict[str, Any]] = {}
         self.output = sys.stdout.buffer
 
     def write(self, message: dict[str, Any]) -> None:
@@ -36,6 +38,10 @@ class HostBridge:
         if message.get("type") == "bind":
             self.tickets.add(message["ticket"])
             self.write({"type": "bound", "id": message["id"]})
+        elif message.get("type") == "progress":
+            progress = self.progress.get(message["id"])
+            if progress is not None:
+                progress["chars"] = message["chars"]
         elif message.get("type") == "result":
             future = self.pending.get(message["id"])
             if future and not future.done():
@@ -62,15 +68,21 @@ class HostBridge:
         job = uuid.uuid4().hex
         future = asyncio.get_running_loop().create_future()
         self.pending[job] = future
+        progress = course_progress.get()
+        if progress is not None:
+            self.progress[job] = progress
         start = time.monotonic()
         try:
             self.write({"type": "complete", "id": job, "ticket": ticket,
-                        "bot": bot_id, "system": system, "prompt": prompt})
-            result = await asyncio.wait_for(future, timeout=180)
+                        "bot": bot_id, "system": system, "prompt": prompt, "course": progress is not None})
+            result = await asyncio.wait_for(future, timeout=365 if progress is not None else 180)
         except (TimeoutError, BrokenPipeError) as exc:
             raise HostUnavailable("DSH 模型调用超时或连接已断开。") from exc
         finally:
             self.pending.pop(job, None)
+            self.progress.pop(job, None)
+        if result.get("timeout"):
+            raise HostUnavailable("DSH 模型生成超时，原有内容未替换。请稍后重试或切换会话模型。")
         if not result.get("content"):
             raise HostUnavailable("DSH 未返回可用结果，请检查当前会话的模型或稍后重试。")
         return {"content": result["content"], "provider": "live", "provider_id": "dsh",
@@ -88,6 +100,15 @@ class HostBridge:
             path = request.url.path
             if path == "/api/health":
                 return await call_next(request)
+            if path in {"/", "/index.html"} and request.query_params.get("dsh") != "1":
+                from fastapi.responses import HTMLResponse
+                return HTMLResponse(
+                    '<!doctype html><html lang="zh"><meta charset="utf-8"><title>KB Loom</title>'
+                    '<main style="max-width:34em;margin:15vh auto;font:16px/1.7 system-ui">'
+                    '<h1>KB Loom</h1><p>请在 DeepSeek Harness 的右侧栏点击「＋」，选择 KB Loom。'
+                    '工作台会使用当前对话的模型和历史记录。</p></main></html>',
+                    headers={"Cache-Control": "no-store"},
+                )
             if not path.startswith("/api/"):
                 response = await call_next(request)
                 response.headers["Referrer-Policy"] = "no-referrer"

@@ -1893,6 +1893,18 @@ html, body, #root {
 .paper-table th { background: var(--panel-alt); }
 .hosted .topbar { padding: 9px 12px; gap: 8px; flex-wrap: wrap; }
 .hosted .brand { min-width: 0; gap: 6px; }
+.hosted .model-picker { max-width: min(280px, 54vw); min-width: 0; color: #116042; background: #e7f9ef;
+  padding: 5px 8px; font: 600 12px system-ui; border: 1px solid #a8e2c4; border-radius: 12px; cursor: pointer; }
+.hosted .model-picker option, .hosted .model-picker optgroup { color: #1e293b; background: white; }
+.hosted .mini-progress { flex-wrap: wrap; gap: 6px; padding: 7px 12px; }
+.hosted .mini-progress > div { max-width: 100%; }
+.hosted .mini-progress > div:last-child { flex-wrap: wrap; }
+.hosted .mini-progress .progress-track { flex: 1; min-width: 48px; }
+.hosted .course-empty { margin: 12px; padding: 18px; overflow: auto; }
+.course-job { padding: 10px 14px; background: #edf6ff; color: #174583; font-size: 13px; }
+.course-job progress { width: 68px; margin-right: 9px; accent-color: #285dae; }
+.course-job small { display: block; margin-top: 4px; }
+.lesson-switch { display: none; }
 .hosted .brand .badge:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .hosted .nav-tabs { max-width: 100%; overflow-x: auto; }
 .hosted .tab-btn { white-space: nowrap; padding: 7px; }
@@ -1905,7 +1917,12 @@ html, body, #root {
 .course-question input { min-width: 120px; flex: 1; font: inherit; padding: 6px; border: none; }
 .course-question span { color: var(--muted); font-size: 12px; }
 @media (max-width: 740px) {
-  .hosted .course-body { grid-template-columns: 100%; grid-template-rows: minmax(105px,22%) 1fr; }
+  .hosted .course-body { grid-template-columns: 100%; grid-template-rows: auto minmax(0, 1fr); }
+  .hosted .course-dag-pane { display: none; }
+  .lesson-switch { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; padding: 8px 10px 0; }
+  .lesson-switch button { background: white; border: 1px solid #dbe1eb; color: #435168;
+    padding: 7px 0; font: 600 12px system-ui; border-radius: 8px; cursor: pointer; }
+  .lesson-switch button[aria-pressed="true"] { color: white; background: #2456bd; border-color: #2456bd; }
   .hosted .course-topbar, .hosted .course-reader-pane, .hosted .course-reader-card { padding: 10px; }
   .hosted .course-topbar strong { overflow-wrap: anywhere; }
   .hosted .course-topbar { overflow: auto; max-height: 29vh; }

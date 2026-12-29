@@ -24,6 +24,7 @@ function fmtBytes(n: number): string {
 }
 
 interface Props {
+  revision: number;
   onReingest: (slug: string, runId: string) => void;
   onDeepRead: (slug: string) => void;
   onUploadPrimary: (file: File) => void;
@@ -31,7 +32,7 @@ interface Props {
   onOpenCourse: (slug: string) => void;
 }
 
-export function LibraryView({ onReingest, onDeepRead, onUploadPrimary, onOpenNote, onOpenCourse }: Props) {
+export function LibraryView({ revision, onReingest, onDeepRead, onUploadPrimary, onOpenNote, onOpenCourse }: Props) {
   const [data, setData] = useState<LibraryResponse | null>(null);
   const [domain, setDomain] = useState("all");
   const [status, setStatus] = useState("all");
@@ -60,7 +61,7 @@ export function LibraryView({ onReingest, onDeepRead, onUploadPrimary, onOpenNot
   useEffect(() => {
     const t = setTimeout(load, 120);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [load, revision]);
 
   const handleUploadSupplement = async (slug: string, file: File) => {
     try {

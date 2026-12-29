@@ -24,5 +24,5 @@ if (-not (Test-Path -LiteralPath $config) -or $PSBoundParameters.ContainsKey("Va
 Write-Host "Ready. Standalone: .\start.ps1"
 if (-not $SkipDsh) {
   Write-Host "DSH Desktop: Plugins > Discover > Add index > Install and enable KB Loom."
-  Write-Host "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json?v=0.3.0"
+  Write-Host "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json?v=0.3.1"
 }

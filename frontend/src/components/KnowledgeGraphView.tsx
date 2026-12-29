@@ -1104,7 +1104,8 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
     setReceipt("");
     try {
       if (hosted && fbType === "question") {
-        await sendQuestion(selectedNode.id, selectedQuote || selectedNode.title, fbMsg.trim());
+        await sendQuestion(selectedNode.title + " · " + selectedNode.id, selectedQuote || selectedNode.title,
+          fbMsg.trim(), selectedQuote ? preview?.content : "");
         setReceipt("已发送到当前 DSH 会话，请在对话中查看回答。");
         setFbMsg("");
         return;
@@ -2063,7 +2064,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                 </div>
                 {reingestNotice && <div className="provider-feedback ok">{reingestNotice}</div>}
                 {paperInteractions.length === 0 ? (
-                  <div className="small-muted">还没有互动记录。在正文中划选任意段落，即可就地弹出「问 @chief / 标疑反馈」。</div>
+                  <div className="small-muted">{hosted ? "选中正文即可问 DSH 或标疑。问答保存在左侧会话中。" : "在正文中划选任意段落，即可提问或标疑。"}</div>
                 ) : (
                   <div className="reader-summary-list">
                     {paperInteractions.map((it) => (

@@ -13,7 +13,7 @@ from pypdf import PdfWriter
 from pypdf.generic import ContentStream, NameObject
 
 from backend.config import APP_HOME, APP_VERSION, REPO_ROOT, AppConfig, get_config
-from backend.course import generate_course, get_course, get_course_lesson, update_course_progress
+from backend.course import CourseJobs, generate_course, get_course, get_course_lesson, update_course_progress
 from backend.doctor import run_doctor
 from backend.dsh_bridge import host
 from backend.engine import HarnessEngine
@@ -377,6 +377,15 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
         return {"ok": True, "run_id": run_id, "pipeline": "fast_ingest", "slug": slug}
 
     # --- v0.2.0: paper-tutor per-paper course endpoints (zero new Bot, zero new DB table) ---
+    course_jobs = CourseJobs(engine)
+
+    @app.get("/api/library/{slug}/course/status")
+    async def course_status(slug: str) -> dict[str, Any]:
+        try:
+            return course_jobs.status(slug)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/library/{slug}/course")
     async def api_get_course(slug: str) -> dict[str, Any]:
         try:
@@ -387,8 +396,10 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/library/{slug}/course/generate")
-    async def api_generate_course(slug: str) -> dict[str, Any]:
+    async def api_generate_course(slug: str, background: bool = False) -> dict[str, Any]:
         try:
+            if host is not None:
+                return await course_jobs.start(slug, background)
             return await generate_course(engine, slug)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -474,7 +485,7 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
 
     @app.get("/api/runs")
     async def list_runs() -> dict[str, Any]:
-        return {"runs": engine.list_active_and_recent_runs()}
+        return {"runs": engine.list_active_and_recent_runs(), "generating_courses": len(course_jobs.running)}
 
     @app.get("/api/runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, Any]:

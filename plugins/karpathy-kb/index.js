@@ -5,6 +5,7 @@ export const name = "karpathy-kb";
 export const inject = ["tools", "commands", "connection"];
 
 const DEFAULT_TIMEOUT_MS = 15000;
+const WORKBENCH = "右侧栏 → ＋ → KB Loom";
 const VERDICT_TO_DECISION = {
   PASS: "approve", APPROVE: "approve", APPROVED: "approve",
   FIX_LATER: "skip", SKIP: "skip", REJECT: "reject", KEEP_A: "keep_a", KEEP_B: "keep_b",
@@ -34,8 +35,8 @@ export function parseKbCommand(text) {
   if (/^(deep_read|精读)\s+/i.test(rest)) {
     return { action: "deep_read", target: rest.replace(/^(deep_read|精读)\s+/i, "").trim(), note: "" };
   }
-  if (/^(ingest|收|入库)\s+/i.test(rest)) {
-    return { action: "ingest", target: rest.replace(/^(ingest|收|入库)\s+/i, "").trim(), note: "" };
+  if (/^(ingest|收|入库)(?:\s|$)/i.test(rest)) {
+    return { action: "ingest", target: rest.replace(/^(ingest|收|入库)\s*/i, "").trim(), note: "" };
   }
   return { action: "query", target: rest, note: "" };
 }
@@ -44,26 +45,50 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+    return await fetch(url, { ...options, signal });
   } catch (err) {
     if (err?.name === "AbortError") {
-      throw new Error(`karpathy-kb 请求超时（>${timeoutMs}ms）：${url}（请确认本地工作台服务正在运行）`);
+      throw new Error("工作台响应超时，请稍后重试。");
     }
-    throw new Error(`karpathy-kb 无法连接后端 ${url}：${err?.message || String(err)}（可运行 kb-loom.exe 或 start.ps1）`);
+    throw new Error("连接已断开，请从 DSH 右侧栏重新打开 KB Loom。");
   } finally {
     clearTimeout(timer);
   }
 }
 
-/**
- * Forward a single-exit `kb_chief` call to the local dsh-kb-loom FastAPI service.
- */
+// Only an attachment already admitted by the DSH command service can supply file bytes.
+async function readUpload(ctx, blocks, signal) {
+  if (blocks.length !== 1 || blocks[0].type !== "file")
+    throw new Error("请一次附加一份 PDF、Markdown 或 TXT 文件。");
+  const ref = blocks[0].attachment;
+  if (!ref?.name || /[/\\\x00-\x1f]|^\.|credentials|api[_ -]?key|secret/i.test(ref.name) || !/\.(pdf|md|txt)$/i.test(ref.name))
+    throw new Error("仅接受普通 PDF、Markdown 或 TXT 附件。");
+  const store = ctx.get("attachments");
+  if (!store?.readFileStream) throw new Error("当前宿主无法读取附件，请从 KB Loom 图书馆上传。");
+  let size = 0;
+  const chunks = [];
+  try {
+    for await (const bytes of store.readFileStream(ref, signal)) {
+      signal?.throwIfAborted();
+      size += bytes.byteLength;
+      if (size > ref.bytes) throw new Error();
+      chunks.push(Buffer.from(bytes));
+    }
+  } catch { throw new Error("附件未读完，请重新添加后发送。"); }
+  if (!size || size !== ref.bytes) throw new Error("附件为空或不完整。");
+  const pdf = /\.pdf$/i.test(ref.name);
+  const blob = new Blob(chunks, { type: pdf ? "application/pdf" : "text/plain" });
+  if (pdf && !(await blob.slice(0, 1024).text()).includes("%PDF-"))
+    throw new Error("文件内容不是有效的 PDF。");
+  return { name: ref.name, blob };
+}
 
-export async function dispatchKbChief({ manager, sessionId = "", action, target = "", note = "", content = "" }) {
+export async function dispatchKbChief({ manager, sessionId = "", action, target = "", note = "", content = "", upload, signal }) {
   if (action === "status") {
     const address = manager.worker?.baseUrl;
     return { ok: true, action, running: Boolean(address), version: VERSION,
-      summary: address ? "KB Loom v" + VERSION + " · 运行中 · " + address : "KB Loom v" + VERSION + " · 待启动" };
+      summary: "KB Loom v" + VERSION + (address ? " · 运行中 · 端口 " + new URL(address).port : " · 待启动") + " · " + WORKBENCH };
   }
   if (action === "deep_read") {
     return { ok: true, action, needs_approval: true,
@@ -95,8 +120,8 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
         ok: true,
         action: "lint",
         run_id: data.run_id,
-        workbench: root,
-        summary: `已启动体检任务 ${data.run_id}，工作台：${root}`,
+        workbench: WORKBENCH,
+        summary: `已启动体检任务 ${data.run_id}。进度见${WORKBENCH}。`,
       };
     }
     case "library": {
@@ -105,7 +130,7 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
       return {
         ok: true,
         action: "library",
-        workbench: root,
+        workbench: WORKBENCH,
         total: data.total,
         count: data.count,
         items: (data.items || []).map((it) => ({
@@ -120,12 +145,16 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
       };
     }
     case "ingest": {
-      const filename = target || "note.md";
-      if (/\.pdf$/i.test(filename)) throw new Error("请在 KB Loom 图书馆上传 PDF 文件。");
-      const fileContent = content || `# ${filename}\n\n${note}`.trim();
+      const filename = upload?.name ?? (target || "note.md");
+      if (!upload && (/\.pdf$/i.test(filename) || (!content && !note && !target)))
+        throw new Error("请在 /kb ingest 后附加 PDF 或输入一段笔记。");
+      if (!upload && /[/\\]/.test(filename)) throw new Error("无法按路径读取文件，请使用 DSH 的添加附件按钮。");
       const fd = new FormData();
-      fd.append("file", new Blob([fileContent], { type: "text/markdown" }), filename);
-      const res = await fetchWithTimeout(`${root}/api/ingest`, { method: "POST", body: fd, headers: { "X-KB-Session": ticket } }, timeoutMs);
+      fd.append("file", upload?.blob ?? new Blob([content || note || target], { type: "text/markdown" }),
+        upload || content || note ? filename : "note.md");
+      signal?.throwIfAborted();
+      const res = await fetchWithTimeout(`${root}/api/ingest`, { method: "POST", body: fd, signal,
+        headers: { "X-KB-Session": ticket } }, upload ? 90000 : timeoutMs);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(`karpathy-kb HTTP ${res.status}: ${data.detail || data.error || res.statusText}`);
@@ -135,8 +164,8 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
         action: "ingest",
         slug: data.slug,
         run_id: data.run_id,
-        workbench: root,
-        summary: `已启动 fast_ingest（${data.slug} · ${data.run_id}），工作台：${root}`,
+        workbench: WORKBENCH,
+        summary: `已启动入库（${data.slug} · ${data.run_id}）。进度见${WORKBENCH}。`,
       };
     }
     case "arbitrate": {
@@ -154,7 +183,7 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
     case "query":
     default: {
       const data = await reqJson("POST", "/api/chief/chat", { message: target || note });
-      return { ok: true, action: "query", workbench: root, ...data };
+      return { ok: true, action: "query", workbench: WORKBENCH, ...data };
     }
   }
 }
@@ -184,7 +213,7 @@ function formatCommandResult(res) {
       (it) => `- [${it.status}] **${it.title}** (\`${it.domain}\`, 图表 ${it.figures_count}, 全文 ${it.full_text_chars} 字)`
     );
     return (
-      `图书馆台账（共 ${res.total ?? lines.length} 条 · 工作台：${res.workbench}）：\n` +
+      `图书馆共 ${res.total ?? lines.length} 条 · ${res.workbench}\n` +
       (lines.join("\n") || "（暂无匹配资料）")
     );
   }
@@ -207,17 +236,18 @@ export function apply(ctx, config = {}) {
     fetch: async request => {
       const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
       try {
-        const { action, settings, sessionId } = await request.json();
+        const { action, settings, sessionId, selection } = await request.json();
         if (action === "settings") return json(manager.config);
         if (action === "save") {
           await manager.save(settings);
           return json(manager.config);
         }
-        if (!["open", "start"].includes(action) || !sessionId || typeof sessionId !== "string") return json({}, 400);
+        if (!["open", "start", "model"].includes(action) || !sessionId || typeof sessionId !== "string") return json({}, 400);
+        if (action === "model") return json({ pinned: await manager.setModel(sessionId, selection) });
         const info = await manager.connect(sessionId, action === "start" || manager.config.autoStart);
         let model = "";
         try { model = (await selectedModel(ctx, sessionId)).model; } catch { /* library remains accessible offline */ }
-        return json({ ...info, model, version: VERSION });
+        return json({ ...info, model, pinned: manager.pins.get(sessionId) ?? null, version: VERSION });
       } catch (error) {
         const message = String(error?.message ?? "");
         return json({ error: /^(请选择|端口|KB Loom|请先|后端未|无法连接)/.test(message) ? message : "无法打开或保存 KB Loom，请检查插件设置。" }, 400);
@@ -232,11 +262,16 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => ctx.commands.register({
     name: "kb", definitionId: "dsh-kb-loom/kb",
     description: "KB Loom · /kb library | query | ingest | lint | deep_read | status",
-    input: { hint: "[library|query|ingest|lint|deep_read|status] [target]" },
-    async handler({ rawInput = "", agent, signal } = {}) {
+    input: { hint: "library | ingest + 附件 | query 关键词 | lint | status", attachments: true },
+    async handler({ rawInput = "", agent, signal, attachments = [] } = {}) {
       signal?.throwIfAborted();
       try {
-        const result = await invoke(parseKbCommand("/kb " + rawInput.trim()), agent);
+        const args = parseKbCommand("/kb " + rawInput.trim());
+        if (attachments.length && args.action !== "ingest")
+          return { kind: "error", text: "附件仅供 /kb ingest 入库，请修改命令后再发送。" };
+        const upload = attachments.length ? await readUpload(ctx, attachments, signal) : undefined;
+        signal?.throwIfAborted();
+        const result = await dispatchKbChief({ manager, sessionId: agent?.session?.id ?? agent?.id ?? "", ...args, upload, signal });
         return { kind: "success", text: formatCommandResult(result) };
       } catch (err) {
         return { kind: "error", text: "KB Loom · " + err.message };

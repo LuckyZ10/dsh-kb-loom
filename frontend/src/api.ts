@@ -2,6 +2,8 @@ import type { BotStatus, CourseResponse, FeedbackEntry, FeedbackIssueType, Figur
 
 import { hosted, kbFetch } from "./host";
 
+export interface CourseJob { state: "idle" | "running" | "done" | "error"; elapsed?: number; chars?: number; error?: string }
+
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await kbFetch(url, init);
   if (!res.ok) {
@@ -134,6 +136,10 @@ export const api = {
     }),
   getCourse: (slug: string) =>
     jsonFetch<CourseResponse>(`/api/library/${encodeURIComponent(slug)}/course`),
+  courseStatus: (slug: string) =>
+    jsonFetch<CourseJob>(`/api/library/${encodeURIComponent(slug)}/course/status`),
+  startCourse: (slug: string) =>
+    jsonFetch<CourseJob>(`/api/library/${encodeURIComponent(slug)}/course/generate?background=true`, { method: "POST" }),
   generateCourse: (slug: string) =>
     jsonFetch<CourseResponse>(`/api/library/${encodeURIComponent(slug)}/course/generate`, {
       method: "POST",
