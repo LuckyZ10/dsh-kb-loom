@@ -14,7 +14,7 @@ from backend.config import (
     PROVIDER_MAP,
     AppConfig,
     ProviderSpec,
-    read_dsh_profile_providers,
+    read_all_dsh_providers,
 )
 
 
@@ -153,25 +153,30 @@ async def _probe_single_provider(cfg: AppConfig, spec: ProviderSpec, probe_netwo
 
 async def discover_providers(cfg: AppConfig, probe_network: bool = True) -> dict[str, Any]:
     """Return all providers (env + in-memory + read-only dsh profile sync), models, and per-bot routes."""
-    dsh_sync = read_dsh_profile_providers()
+    dsh_sync = read_all_dsh_providers()
     results = list(await asyncio.gather(*(_probe_single_provider(cfg, spec, probe_network=probe_network) for spec in KNOWN_PROVIDERS)))
 
-    # Merge read-only dsh profile models (e.g. ~/.dsh/profiles/web/cordis.patch.yml) into dsh-magpie preset
+    # Merge read-only dsh profile models (web + desktop, routing metadata only — zero secrets!)
     if dsh_sync.get("ok") and dsh_sync.get("providers"):
-        first_dsh = dsh_sync["providers"][0]
-        for entry in results:
-            if entry["id"] == "dsh-magpie":
-                if first_dsh.get("models"):
-                    merged = list(dict.fromkeys([*first_dsh["models"], *entry["models"]]))
-                    entry["models"] = merged
+        for p in dsh_sync["providers"]:
+            pkey = str(p.get("key") or "")
+            target_id = "kimi" if pkey == "kimi-coding" else "dsh-magpie"
+            for entry in results:
+                if entry["id"] != target_id:
+                    continue
+                if p.get("models"):
+                    entry["models"] = list(dict.fromkeys([*p["models"], *entry["models"]]))
                     if entry["models_source"] == "default":
                         entry["models_source"] = "dsh-profile"
-                if first_dsh.get("model_efforts"):
-                    entry["model_efforts"] = first_dsh["model_efforts"]
-                if not entry["base_url"] and first_dsh.get("base_url"):
-                    entry["base_url"] = first_dsh["base_url"]
-                if first_dsh.get("api_key_env") and first_dsh["api_key_env"] not in entry["expected_key_envs"]:
-                    entry["expected_key_envs"].insert(0, first_dsh["api_key_env"])
+                if p.get("model_efforts"):
+                    merged_eff = dict(entry.get("model_efforts") or {})
+                    merged_eff.update(p["model_efforts"])
+                    entry["model_efforts"] = merged_eff
+                if not entry["base_url"] and p.get("base_url"):
+                    entry["base_url"] = p["base_url"]
+                ke = str(p.get("api_key_env") or "").strip()
+                if ke and ke not in entry["expected_key_envs"]:
+                    entry["expected_key_envs"].insert(0, ke)
                 break
 
     fast_r = cfg.route_for("wiki-bot")

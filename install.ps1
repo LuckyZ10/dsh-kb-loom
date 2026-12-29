@@ -1,7 +1,8 @@
 param(
   [string]$VaultPath = (Join-Path $HOME "KB-Loom"),
   [int]$Port = 18765,
-  [switch]$SkipDsh
+  [switch]$SkipDsh,
+  [switch]$ForcePip
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,8 +16,18 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   Write-Warning "Node.js not found. Required to build frontend (if frontend/dist missing) and to load the dsh JS plugin."
 }
 
-Write-Host "[2/5] Installing Python dependencies..." -ForegroundColor Cyan
-python -m pip install -r (Join-Path $PSScriptRoot "requirements.txt")
+Write-Host "[2/5] Checking Python dependencies..." -ForegroundColor Cyan
+$DepsReady = $false
+if (-not $ForcePip) {
+  python -c "import fastapi, uvicorn, pydantic, httpx, pypdf, fitz, yaml" 2>$null
+  if ($LASTEXITCODE -eq 0) { $DepsReady = $true }
+}
+if ($DepsReady) {
+  Write-Host "Python dependencies already satisfied (skipping pip install; pass -ForcePip to reinstall)." -ForegroundColor Green
+} else {
+  Write-Host "Installing Python dependencies..." -ForegroundColor Yellow
+  python -m pip install -r (Join-Path $PSScriptRoot "requirements.txt")
+}
 
 Write-Host "[3/5] Checking frontend build (frontend/dist)..." -ForegroundColor Cyan
 $DistIndex = Join-Path $PSScriptRoot "frontend\dist\index.html"

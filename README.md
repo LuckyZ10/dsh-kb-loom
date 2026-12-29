@@ -8,7 +8,7 @@
 
 将零散论文、完整图表/表格、划选问答与课程微课，**编织成一张活体知识星系**（零 Fork 挂载至 `dsh`）。
 
-![Version](https://img.shields.io/badge/version-v0.2.4-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.2.5-2563eb?style=flat-square)
 ![Plugin](https://img.shields.io/badge/dsh-Zero--Fork_Plugin-7c3aed?style=flat-square)
 ![Local First](https://img.shields.io/badge/storage-Local_First_SQLite-16a34a?style=flat-square)
 ![Security](https://img.shields.io/badge/secrets-Env_Only_Zero_Disk-0f766e?style=flat-square)

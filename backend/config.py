@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.2.4"
+APP_VERSION = "0.2.5"
 VALID_REASONING_EFFORTS: tuple[str, ...] = ("", "none", "low", "medium", "high", "xhigh", "max")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
@@ -80,7 +80,7 @@ KNOWN_PROVIDERS: tuple[ProviderSpec, ...] = (
         label="Moonshot Kimi（标准 / Token Plan）",
         kind="cloud",
         base_url="https://api.moonshot.cn/v1",
-        api_key_envs=("MOONSHOT_API_KEY", "KIMI_API_KEY", "DSH_SECRET_KIMI_KEY"),
+        api_key_envs=("MOONSHOT_API_KEY", "KIMI_API_KEY", "KIMI_CODING_API_KEY", "DSH_SECRET_KIMI_KEY"),
         base_url_env="MOONSHOT_BASE_URL",
         default_fast="moonshot-v1-32k",
         default_strong="kimi-k2-0711-preview",
@@ -221,12 +221,12 @@ def read_dsh_profile_providers(
                 if isinstance(eff, dict) and eff:
                     mapped = ["none" if str(k).lower() == "off" else str(k).lower() for k in eff.keys()]
                     model_efforts[mid] = [e for e in mapped if e in VALID_REASONING_EFFORTS and e]
-            if api_kind == "openai-completions" and base_url:
+            if (api_kind == "openai-completions" and base_url) or (key == "kimi-coding" and not api_kind and model_ids):
                 compatible.append(
                     {
                         "key": key,
                         "display_name": disp,
-                        "base_url": base_url,
+                        "base_url": base_url or ("https://api.kimi.com/coding/v1" if key == "kimi-coding" else ""),
                         "api_key_env": key_env,
                         "models": model_ids,
                         "model_efforts": model_efforts,
@@ -249,6 +249,38 @@ def read_dsh_profile_providers(
         "providers": compatible,
         "unsupported": unsupported,
         "synced_models_count": sum(len(p["models"]) for p in compatible),
+    }
+
+
+def read_all_dsh_providers(dsh_home: Path | None = None) -> dict[str, Any]:
+    """Read-only metadata merge across dsh profiles (web + desktop) — NEVER reads secrets or writes files."""
+    env_profiles = os.environ.get("DSH_SYNC_PROFILES", "web,desktop")
+    profiles = [p.strip().lower() for p in env_profiles.split(",") if p.strip()]
+    seen_providers: set[tuple[str, str]] = set()
+    merged_compatible: list[dict[str, Any]] = []
+    merged_unsupported: list[dict[str, Any]] = []
+    loaded_profiles: list[str] = []
+
+    for prof in profiles:
+        res = read_dsh_profile_providers(profile=prof, dsh_home=dsh_home)
+        if not res.get("ok"):
+            continue
+        loaded_profiles.append(prof)
+        for p in res.get("providers") or []:
+            sig = (str(p.get("key") or ""), str(p.get("base_url") or ""))
+            if sig in seen_providers:
+                continue
+            seen_providers.add(sig)
+            merged_compatible.append({**p, "source_profile": prof})
+        for u in res.get("unsupported") or []:
+            merged_unsupported.append({**u, "source_profile": prof})
+
+    return {
+        "ok": bool(loaded_profiles),
+        "profile": "+".join(loaded_profiles) if loaded_profiles else "none",
+        "providers": merged_compatible,
+        "unsupported": merged_unsupported,
+        "synced_models_count": sum(len(p.get("models") or []) for p in merged_compatible),
     }
 
 
