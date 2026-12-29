@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.2.5"
+APP_VERSION = "0.2.6"
 VALID_REASONING_EFFORTS: tuple[str, ...] = ("", "none", "low", "medium", "high", "xhigh", "max")
-REPO_ROOT = Path(__file__).resolve().parent.parent
+# Support both source checkout and PyInstaller frozen builds (sys._MEIPASS)
+REPO_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+APP_HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 SCRIPTS_DIR = SKILLS_DIR  # Zero-orphan-scripts: all CLI scripts live under skills/<name>/scripts/
-DEFAULT_VAULT_PATH = REPO_ROOT / ".test-vault"
+DEFAULT_VAULT_PATH = (Path.home() / "KB-Loom") if getattr(sys, "frozen", False) else (APP_HOME / ".test-vault")
 
 BOT_ROLE_META: tuple[tuple[str, str, str], ...] = (
     ("chief", "Chief 总管", "fast"),

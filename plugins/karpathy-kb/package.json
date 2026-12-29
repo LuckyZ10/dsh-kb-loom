@@ -1,8 +1,9 @@
 {
-  "name": "dsh-plugin-karpathy-kb",
-  "version": "0.1.0",
+  "name": "dsh-kb-loom-plugin",
+  "version": "0.2.6",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "main": "./index.js",
-  "description": "Zero-Fork dsh plugin bridge exposing single-exit /kb command and kb_chief tool to the local Karpathy KB Harness workbench."
+  "description": "Zero-Fork dsh Cordis plugin bridge for dsh-kb-loom: exposes /kb command, kb_chief tool, and silent local backend auto-start."
 }

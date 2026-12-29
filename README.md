@@ -8,7 +8,7 @@
 
 将零散论文、完整图表/表格、划选问答与课程微课，**编织成一张活体知识星系**（零 Fork 挂载至 `dsh`）。
 
-![Version](https://img.shields.io/badge/version-v0.2.5-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.2.6-2563eb?style=flat-square)
 ![Plugin](https://img.shields.io/badge/dsh-Zero--Fork_Plugin-7c3aed?style=flat-square)
 ![Local First](https://img.shields.io/badge/storage-Local_First_SQLite-16a34a?style=flat-square)
 ![Security](https://img.shields.io/badge/secrets-Env_Only_Zero_Disk-0f766e?style=flat-square)
@@ -23,22 +23,24 @@
 
 ## ⚡ 3 种极简安装方式（任选其一）
 
-### 方式 1 · 一句提示词安装（最省心，直接复制发给 `dsh` 或 AI 助手）
-> 帮我安装并验证 `https://github.com/LuckyZ10/dsh-kb-loom`：克隆后运行 `.\install.ps1 -VaultPath "$HOME\KB-Loom" -Port 18765`（仅挂载 `dsh` 的 `web` profile，不动 `desktop` profile），再运行 `.\start.ps1` 启动并验证 `/kb library` 与首页 200。
-
-### 方式 2 · `dsh` 官方一行命令 / Plugins 界面添加
-```powershell
-dsh plugin --profile web add "github:LuckyZ10/dsh-kb-loom#main"
+### 方式 1 · Windows 免安装成品（最丝滑，**连 Python 都不用装**）⭐
+1. 前往 **[Releases · v0.2.6](https://github.com/LuckyZ10/dsh-kb-loom/releases/latest)** 下载 **`kb-loom.exe`** 并双击运行（自动在浏览器打开工作台，默认知识库 `$HOME\KB-Loom`）；
+2. 在 `dsh` → **插件 → 发现 → 添加索引源** 粘贴下面地址即可一键装入 `/kb` 与 `kb_chief`：
+```text
+https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json
 ```
-也可在 `dsh` 左侧 **Plugins → Add plugin** 直接粘贴 `github:LuckyZ10/dsh-kb-loom#main`。
 
-> 若后端使用非默认端口（默认 `18765`），请在 `~/.dsh/profiles/web/cordis.patch.yml` 中将 `karpathy-kb` 的 `config.baseUrl` 同步改为对应地址（如 `http://127.0.0.1:18766`）；首次启用本地工作台请先运行一次 `.\install.ps1` 安装 Python 依赖并用 `.\start.ps1` 启动。
+### 方式 2 · `dsh` 索引源 / 一行命令添加插件（装完敲 `/kb` 自动无黑框拉起后端）
+- 图形界面：**插件 → 发现 → 添加索引源** → 粘贴 `https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json`
+- 命令行：`dsh plugin --profile web add "github:LuckyZ10/dsh-kb-loom#main"`
 
-### 方式 3 · 标准一键脚本（Windows PowerShell）
+> `index.js` 内置 `ensureBackendRunning()`：首次调用 `/kb` 或 `kb_chief` 时会自动探活并在后台静默拉起本地后端（无黑框闪烁），卸载插件时自动回收自己拉起的子进程。
+
+### 方式 3 · 源码一键脚本（开发者 / 离线自定义）
 ```powershell
-git clone https://github.com/LuckyZ10/dsh-kb-loom.git
+git clone --depth 1 https://github.com/LuckyZ10/dsh-kb-loom.git
 cd dsh-kb-loom
-.\install.ps1          # 可加 -VaultPath "D:\MyKB" / -Port 18766 / -SkipDsh
+.\install.ps1          # 依赖已装齐自动秒跳 pip；可加 -VaultPath "D:\MyKB" / -Port 18766 / -SkipDsh
 .\start.ps1
 ```
 

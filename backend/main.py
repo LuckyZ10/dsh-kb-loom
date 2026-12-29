@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pypdf import PdfWriter
 from pypdf.generic import ContentStream, NameObject
 
-from backend.config import APP_VERSION, AppConfig, get_config
+from backend.config import APP_HOME, APP_VERSION, REPO_ROOT, AppConfig, get_config
 from backend.course import generate_course, get_course, get_course_lesson, update_course_progress
 from backend.doctor import run_doctor
 from backend.engine import HarnessEngine
@@ -242,8 +242,8 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
             config.restore_saved_routes_for()
         _sync_team_models()
 
-        # Persist user selection to kb-loom.config.json next to repo root (only when using live default app)
-        repo_cfg = Path(__file__).resolve().parent.parent / "kb-loom.config.json"
+        # Persist user selection to kb-loom.config.json next to repo/exe root (only when using live default app)
+        repo_cfg = APP_HOME / "kb-loom.config.json"
         if cfg is None:
             try:
                 existing_cfg = _json.loads(repo_cfg.read_text(encoding="utf-8")) if repo_cfg.is_file() else {}
@@ -616,7 +616,7 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
             "hits": [],
         }
 
-    frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    frontend_dist = REPO_ROOT / "frontend" / "dist"
     if (frontend_dist / "index.html").is_file():
         from fastapi.staticfiles import StaticFiles
 
