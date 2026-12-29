@@ -1,7 +1,9 @@
 import type { BotStatus, CourseResponse, FeedbackEntry, FeedbackIssueType, FigureRef, GraphResponse, LibraryResponse, LiveEvent, NoteContentResponse, ProvidersResponse, RunSummary } from "./types";
 
+import { hosted, kbFetch } from "./host";
+
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await kbFetch(url, init);
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`${res.status} ${res.statusText}: ${body}`);
@@ -218,6 +220,27 @@ export function subscribeRunStream(
   onEvent: (ev: LiveEvent) => void,
   onDone?: () => void
 ): () => void {
+  if (hosted) {
+    // EventSource cannot attach the per-session header.
+    const controller = new AbortController();
+    void (async () => {
+      const res = await kbFetch(`/api/runs/${encodeURIComponent(runId)}/stream`, { signal: controller.signal });
+      if (!res.ok || !res.body) throw new Error("DSH 连接已失效");
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const frames = (buffer + value).split("\n\n");
+        buffer = frames.pop() || "";
+        for (const frame of frames) {
+          const data = frame.split("\n").find(line => line.startsWith("data: "));
+          if (data) onEvent(JSON.parse(data.slice(6)) as LiveEvent);
+        }
+      }
+    })().catch(() => {}).finally(() => { if (!controller.signal.aborted) onDone?.(); });
+    return () => controller.abort();
+  }
   const es = new EventSource(`/api/runs/${encodeURIComponent(runId)}/stream`);
   const types = [
     "run_start",

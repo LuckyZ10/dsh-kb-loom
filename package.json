@@ -1,14 +1,39 @@
 {
   "name": "dsh-kb-loom",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "type": "module",
+  "icon": "./icon.svg",
   "main": "./plugins/karpathy-kb/index.js",
-  "description": "Weave papers, whole figures/tables, and live Q&A into a self-evolving knowledge constellation on DeepSeek Harness (dsh).",
-  "keywords": ["dsh", "deepseek-harness", "cordis", "knowledge-base", "wiki", "research"],
+  "description": "KB Loom · A session-aware paper library, knowledge graph and study workbench for DeepSeek Harness.",
+  "homepage": "https://github.com/LuckyZ10/dsh-kb-loom",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LuckyZ10/dsh-kb-loom.git"
+  },
+  "engines": {
+    "dsh": ">=0.4.0-rc.1 <0.5.0"
+  },
+  "exports": {
+    ".": "./plugins/karpathy-kb/index.js",
+    "./client": "./plugins/karpathy-kb/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
   "dsh": {
-    "plugin": {
-      "entry": "./plugins/karpathy-kb/index.js"
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
     }
   }
 }

@@ -14,6 +14,7 @@ import { ArrowLeft, BookOpen, CheckCircle2, Circle, GraduationCap, RefreshCw, Sp
 import { api } from "../api";
 import type { CourseLessonMeta, CourseResponse, FigureRef } from "../types";
 import { MarkdownView } from "./KnowledgeGraphView";
+import { hosted, PaperImage, sendQuestion } from "../host";
 
 const TIER_COLORS: Record<string, string> = {
   L1: "#2563eb",
@@ -59,6 +60,10 @@ interface Props {
 }
 
 export function CourseView({ slug, onBack }: Props) {
+  const [quote, setQuote] = useState("");
+  const [question, setQuestion] = useState("");
+  const [receipt, setReceipt] = useState("");
+  const [sending, setSending] = useState(false);
   const [course, setCourse] = useState<CourseResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -154,6 +159,7 @@ export function CourseView({ slug, onBack }: Props) {
   }, [course?.curriculum?.edges, completedSet]);
 
   const activeLessonMeta = lessons.find((l) => l.id === activeView) || null;
+  useEffect(() => { setQuote(""); setReceipt(""); setQuestion(""); }, [activeView, slug]);
   const doneCount = lessons.filter((l) => completedSet.has(l.id)).length;
 
   return (
@@ -173,7 +179,7 @@ export function CourseView({ slug, onBack }: Props) {
                 通关进度 {doneCount} / {lessons.length}
               </span>
               <span className={`badge ${course.curriculum?.mode === "live" ? "success" : "warn"}`}>
-                {course.curriculum?.mode === "live" ? "LLM: live" : "mock 骨架课程"}
+                {course.curriculum?.mode === "live" ? "模型生成" : "基础课程"}
               </span>
             </>
           )}
@@ -230,7 +236,30 @@ export function CourseView({ slug, onBack }: Props) {
             </ReactFlow>
           </div>
 
-          <div className="course-reader-pane">
+          <div className="course-reader-pane" onMouseUp={() => {
+            const selection = window.getSelection()?.toString().trim();
+            if (selection) setQuote(selection.slice(0, 3200));
+          }}>
+            {hosted && <form className="course-question" onSubmit={async e => {
+              e.preventDefault();
+              if (!question.trim() || sending) return;
+              setSending(true);
+              setReceipt("");
+              try {
+                const context = activeView === "summary" ? course.summary_md : lessonContent;
+                await sendQuestion(slug + " / " + activeView, quote || context || "", question);
+                setReceipt("已发送到当前 DSH 会话。");
+                setQuestion("");
+                setQuote("");
+              } catch (err) { setReceipt(String(err)); }
+              finally { setSending(false); }
+            }}>
+              {quote && <button type="button" className="btn sm" onClick={() => setQuote("")}>清除选段 · {quote.slice(0, 18)}… ×</button>}
+              <input aria-label="课程提问" value={question} placeholder={quote ? "针对选段提问" : "针对本节提问"}
+                onChange={e => setQuestion(e.target.value)} maxLength={2800} />
+              <button className="btn sm primary" disabled={!question.trim() || sending}>{sending ? "发送中…" : "问 DSH"}</button>
+              {receipt && <span role="status">{receipt}</span>}
+            </form>}
             {activeView === "summary" ? (
               <div className="course-reader-card">
                 <MarkdownView
@@ -278,7 +307,7 @@ export function CourseView({ slug, onBack }: Props) {
                 <X size={13} /> 关闭
               </button>
             </div>
-            <img src={lightboxFig.url} alt={lightboxFig.caption} />
+            <PaperImage src={lightboxFig.url} alt={lightboxFig.caption} />
             <div className="mono small-muted">{lightboxFig.id}</div>
           </div>
         </div>

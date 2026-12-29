@@ -1,163 +1,14 @@
-/**
- * Zero-Fork dsh (DeepSeek Harness) Cordis plugin bridge for dsh-kb-loom (v0.2.6).
- *
- * Silky-smooth UX:
- * - Single exit: ONE tool `kb_chief` (with `output { schema, render }`) + `/kb` command.
- * - Silent auto-start (`ensureBackendRunning`): when `baseUrl` is loopback and unreachable,
- *   spawns local FastAPI backend in background (`windowsHide: true`, zero flashing console),
- *   waits for `/api/health`, and cleanly terminates ONLY the child it spawned on unload.
- * - All outbound fetches use AbortController timeout (default 15s).
- */
-
-import { spawn } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+/** Host half of the KB Loom bundle for DSH Desktop and Web. */
+import { ManagedBackend, VERSION, selectedModel } from "./managed.js";
 
 export const name = "karpathy-kb";
-export const inject = ["tools"];
+export const inject = ["tools", "commands", "connection"];
 
-const DEFAULT_BASE_URL = "http://127.0.0.1:18765";
 const DEFAULT_TIMEOUT_MS = 15000;
-const AUTO_START_WAIT_MS = 12000;
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PLUGIN_REPO_ROOT = path.resolve(__dirname, "../..");
-
 const VERDICT_TO_DECISION = {
-  PASS: "approve",
-  APPROVE: "approve",
-  APPROVED: "approve",
-  FIX_LATER: "skip",
-  SKIP: "skip",
-  REJECT: "reject",
-  KEEP_A: "keep_a",
-  KEEP_B: "keep_b",
+  PASS: "approve", APPROVE: "approve", APPROVED: "approve",
+  FIX_LATER: "skip", SKIP: "skip", REJECT: "reject", KEEP_A: "keep_a", KEEP_B: "keep_b",
 };
-
-const managedChildren = new Map(); // baseUrl -> ChildProcess (owned by this plugin only)
-
-function isLoopbackUrl(urlStr) {
-  try {
-    const h = new URL(urlStr).hostname.toLowerCase();
-    return h === "127.0.0.1" || h === "localhost" || h === "::1";
-  } catch {
-    return false;
-  }
-}
-
-function readLocalConfig(repoRoot) {
-  try {
-    const cfgFile = path.join(repoRoot, "kb-loom.config.json");
-    if (fs.existsSync(cfgFile)) {
-      return JSON.parse(fs.readFileSync(cfgFile, "utf8"));
-    }
-  } catch {
-    // ignore malformed optional config
-  }
-  return {};
-}
-
-async function probeHealth(root, timeoutMs = 1200) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${root}/api/health`, { signal: controller.signal });
-    if (!res.ok) return null;
-    return await res.json().catch(() => ({ ok: true }));
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function findSpawnCommand(root, repoRoot) {
-  const u = new URL(root);
-  const port = u.port || "18765";
-  const host = u.hostname || "127.0.0.1";
-  const localCfg = readLocalConfig(repoRoot);
-  const vaultPath = localCfg.vault_path || process.env.VAULT_PATH || path.join(os.homedir(), "KB-Loom");
-
-  // Prefer bundled standalone kb-loom.exe if placed next to repo or plugin
-  const exeCandidates = [
-    path.join(repoRoot, "kb-loom.exe"),
-    path.join(repoRoot, "dist-stable", "release", "kb-loom.exe"),
-  ];
-  for (const exe of exeCandidates) {
-    if (fs.existsSync(exe)) {
-      return { cmd: exe, args: ["--host", host, "--port", port, "--vault", vaultPath, "--no-open"], cwd: repoRoot, vaultPath };
-    }
-  }
-
-  // Fallback: local source FastAPI server via Python (zero black console on Windows)
-  if (fs.existsSync(path.join(repoRoot, "backend", "main.py"))) {
-    const pyCmd = process.platform === "win32" ? "python" : "python3";
-    return {
-      cmd: pyCmd,
-      args: ["-m", "uvicorn", "backend.main:app", "--host", host, "--port", port],
-      cwd: repoRoot,
-      vaultPath,
-    };
-  }
-  return null;
-}
-
-/**
- * Ensure local loopback KB Loom backend is running; spawns silently only if absent.
- */
-export async function ensureBackendRunning(baseUrl = DEFAULT_BASE_URL, { repoRoot = PLUGIN_REPO_ROOT, autoStart = true } = {}) {
-  const root = String(baseUrl).replace(/\/$/, "");
-  const alive = await probeHealth(root);
-  if (alive) return { ok: true, alreadyRunning: true, health: alive };
-  if (!autoStart || !isLoopbackUrl(root)) return { ok: false, reason: "unreachable_remote_or_autostart_disabled" };
-
-  if (!managedChildren.has(root)) {
-    const spec = findSpawnCommand(root, repoRoot);
-    if (!spec) return { ok: false, reason: "backend_not_found" };
-    try {
-      fs.mkdirSync(spec.vaultPath, { recursive: true });
-      const child = spawn(spec.cmd, spec.args, {
-        cwd: spec.cwd,
-        env: { ...process.env, VAULT_PATH: spec.vaultPath },
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      child.on("exit", () => {
-        if (managedChildren.get(root) === child) managedChildren.delete(root);
-      });
-      child.on("error", () => {
-        if (managedChildren.get(root) === child) managedChildren.delete(root);
-      });
-      managedChildren.set(root, child);
-    } catch (err) {
-      return { ok: false, reason: `spawn_failed: ${err?.message || String(err)}` };
-    }
-  }
-
-  const deadline = Date.now() + AUTO_START_WAIT_MS;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 350));
-    const h = await probeHealth(root, 1000);
-    if (h) return { ok: true, started: true, health: h };
-  }
-  return { ok: false, reason: "start_timeout" };
-}
-
-export function stopManagedBackend(baseUrl) {
-  const root = baseUrl ? String(baseUrl).replace(/\/$/, "") : null;
-  for (const [key, child] of [...managedChildren.entries()]) {
-    if (root && key !== root) continue;
-    try {
-      child.kill();
-    } catch {
-      // ignore already exited
-    }
-    managedChildren.delete(key);
-  }
-}
 
 /**
  * Deterministic parser for `/kb ...` hard-trigger commands.
@@ -165,12 +16,13 @@ export function stopManagedBackend(baseUrl) {
  */
 export function parseKbCommand(text) {
   const trimmed = String(text || "").trim();
-  if (!trimmed.startsWith("/kb")) return null;
+  if (!/^\/kb(?:\s|$)/i.test(trimmed)) return null;
   const rest = trimmed.slice(3).trim();
   if (/^(status|状态)$/i.test(rest)) {
     return { action: "status", target: "", note: "" };
   }
-  if (!rest || /^(lint|体检)$/i.test(rest)) {
+  if (!rest) return { action: "status" };
+  if (/^(lint|体检)$/i.test(rest)) {
     return { action: "lint", target: "", note: "" };
   }
   if (/^(library|lib|图书馆|台账)/i.test(rest)) {
@@ -206,43 +58,25 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 /**
  * Forward a single-exit `kb_chief` call to the local dsh-kb-loom FastAPI service.
  */
-export async function dispatchKbChief({
-  baseUrl = DEFAULT_BASE_URL,
-  timeoutMs = DEFAULT_TIMEOUT_MS,
-  autoStart = true,
-  repoRoot = PLUGIN_REPO_ROOT,
-  action,
-  target = "",
-  note = "",
-  content = "",
-}) {
-  const root = String(baseUrl).replace(/\/$/, "");
 
+export async function dispatchKbChief({ manager, sessionId = "", action, target = "", note = "", content = "" }) {
   if (action === "status") {
-    const h = await ensureBackendRunning(root, { repoRoot, autoStart: false });
-    return {
-      ok: h.ok,
-      action: "status",
-      workbench: root,
-      running: h.ok,
-      health: h.health || null,
-      summary: h.ok
-        ? `KB Loom 正在运行（v${h.health?.version || "?"} · Vault: ${h.health?.vault_path || "?"}）：${root}`
-        : `KB Loom 未启动（将在下次调用 /kb 或 kb_chief 时自动拉起，或双击 kb-loom.exe）：${root}`,
-    };
+    const address = manager.worker?.baseUrl;
+    return { ok: true, action, running: Boolean(address), version: VERSION,
+      summary: address ? "KB Loom v" + VERSION + " · 运行中 · " + address : "KB Loom v" + VERSION + " · 待启动" };
   }
-
-  // Silently auto-start local backend on demand (zero flashing console window!)
-  if (autoStart && action !== "deep_read") {
-    await ensureBackendRunning(root, { repoRoot, autoStart: true });
+  if (action === "deep_read") {
+    return { ok: true, action, needs_approval: true,
+      summary: "请点击会话顶栏的 KB Loom，在图书馆确认精读 " + target + "。" };
   }
-
+  const { baseUrl: root, ticket } = await manager.connect(sessionId);
+  const timeoutMs = DEFAULT_TIMEOUT_MS;
   const reqJson = async (method, reqPath, body) => {
     const res = await fetchWithTimeout(
       `${root}${reqPath}`,
       {
         method,
-        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+        headers: { "X-KB-Session": ticket, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       },
       timeoutMs
@@ -287,10 +121,11 @@ export async function dispatchKbChief({
     }
     case "ingest": {
       const filename = target || "note.md";
+      if (/\.pdf$/i.test(filename)) throw new Error("请在 KB Loom 图书馆上传 PDF 文件。");
       const fileContent = content || `# ${filename}\n\n${note}`.trim();
       const fd = new FormData();
       fd.append("file", new Blob([fileContent], { type: "text/markdown" }), filename);
-      const res = await fetchWithTimeout(`${root}/api/ingest`, { method: "POST", body: fd }, timeoutMs);
+      const res = await fetchWithTimeout(`${root}/api/ingest`, { method: "POST", body: fd, headers: { "X-KB-Session": ticket } }, timeoutMs);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(`karpathy-kb HTTP ${res.status}: ${data.detail || data.error || res.statusText}`);
@@ -304,18 +139,11 @@ export async function dispatchKbChief({
         summary: `已启动 fast_ingest（${data.slug} · ${data.run_id}），工作台：${root}`,
       };
     }
-    case "deep_read":
-      return {
-        ok: true,
-        action: "deep_read",
-        needs_approval: true,
-        workbench: root,
-        summary: `deep_read（${target || "未指定"}）属于高成本 Swarm 精读流程，请先在工作台（${root}）确认后再执行。`,
-      };
     case "arbitrate": {
       if (!target) throw new Error("arbitrate requires target=run_id");
-      const norm = String(note || "PASS").trim().toUpperCase();
-      const decision = VERDICT_TO_DECISION[norm] || "approve";
+      const norm = String(note || "").trim().toUpperCase();
+      const decision = VERDICT_TO_DECISION[norm];
+      if (!decision) throw new Error("需要明确裁定结果。");
       const data = await reqJson("POST", `/api/runs/${encodeURIComponent(target)}/arbitrate`, {
         decision,
         note: content || "",
@@ -333,16 +161,14 @@ export async function dispatchKbChief({
 
 export const KB_CHIEF_TOOL_SCHEMA = {
   name: "kb_chief",
-  description:
-    "唯一知识库出口工具（dsh-kb-loom）。支持状态(status)、入库(ingest)、查看图书馆台账(library)、精读提案(deep_read)、体检断链(lint)、证据检索(query)与人工裁定(arbitrate)。本地后端未启动时自动拉起。",
+  description: "KB Loom 知识库。library 查看资料台账，query 检索证据，status 状态，ingest 追加文本，lint 体检，deep_read 提案，arbitrate 仅按明确人工裁定执行。",
   parameters: {
-    type: "object",
-    required: ["action"],
+    type: "object", required: ["action"], additionalProperties: false,
     properties: {
-      action: { type: "string", enum: ["status", "ingest", "library", "deep_read", "lint", "query", "arbitrate"] },
+      action: { type: "string", enum: ["status","ingest","library","deep_read","lint","query","arbitrate"] },
       target: { type: "string", description: "文件名、slug、查询词或 run_id" },
-      note: { type: "string", description: "补充备注或裁定 verdict（如 PASS/FIX_LATER/REJECT）" },
-      content: { type: "string", description: "ingest 时的文本内容（可选）" },
+      note: { type: "string", description: "备注或明确裁定 PASS/FIX_LATER/REJECT" },
+      content: { type: "string", description: "入库的文本或裁定说明" },
     },
   },
   output: {
@@ -368,73 +194,57 @@ function formatCommandResult(res) {
 }
 
 export function apply(ctx, config = {}) {
-  const baseUrl = config.baseUrl || DEFAULT_BASE_URL;
-  const timeoutMs = Number(config.timeoutMs) > 0 ? Number(config.timeoutMs) : DEFAULT_TIMEOUT_MS;
-  const autoStart = config.autoStart !== false;
-  const disposers = [];
+  const defaults = {};
+  if (config.vaultPath) defaults.vaultPath = config.vaultPath;
+  if (config.port) defaults.port = config.port;
+  if (config.autoStart === false) defaults.autoStart = false;
+  const manager = new ManagedBackend(ctx, { defaults });
+  ctx.effect(() => () => manager.stop());
 
-  // 1) Register native `/kb` slash command FIRST (isolated from tool registration)
-  const registerKbCommand = (targetCtx) => {
-    try {
-      const commands = targetCtx?.get?.("commands") || targetCtx?.commands;
-      if (!commands || typeof commands.register !== "function") return;
-      const disposeCmd = commands.register({
-        name: "kb",
-        description: "dsh-kb-loom 唯一入口：/kb status | /kb library | /kb query <问题> | /kb ingest <文件名> | /kb lint | /kb deep_read <slug>",
-        input: { hint: "[status|library|query|ingest|lint|deep_read] [target]" },
-        handler: async ({ rawInput = "", signal } = {}) => {
-          if (signal?.aborted) signal.throwIfAborted();
-          const parsed = parseKbCommand(`/kb ${String(rawInput || "").trim()}`);
-          try {
-            const res = await dispatchKbChief({ baseUrl, timeoutMs, autoStart, ...parsed });
-            return { kind: "success", text: formatCommandResult(res) };
-          } catch (err) {
-            return { kind: "error", text: `karpathy-kb 调用失败：${err?.message || String(err)}` };
-          }
-        },
-      });
-      if (typeof disposeCmd === "function") disposers.push(disposeCmd);
-    } catch (err) {
-      console.error("[karpathy-kb] failed to register /kb command:", err?.message || err);
-    }
-  };
-
-  if (typeof ctx?.inject === "function") {
-    try {
-      const disposeInject = ctx.inject(["commands"], (c) => registerKbCommand(c));
-      if (typeof disposeInject === "function") disposers.push(disposeInject);
-    } catch {
-      registerKbCommand(ctx);
-    }
-  } else {
-    registerKbCommand(ctx);
-  }
-
-  // 2) Register `kb_chief` tool separately (isolated in try/catch)
-  try {
-    const tools = ctx?.get?.("tools") || ctx?.tools;
-    if (tools && typeof tools.register === "function") {
-      const disposeTool = tools.register({
-        ...KB_CHIEF_TOOL_SCHEMA,
-        execute: (args) => dispatchKbChief({ baseUrl, timeoutMs, autoStart, ...(args || {}) }),
-      });
-      if (typeof disposeTool === "function") disposers.push(disposeTool);
-    }
-  } catch (err) {
-    console.error("[karpathy-kb] failed to register kb_chief tool:", err?.message || err);
-  }
-
-  // Clean up only the backend child spawned by THIS plugin instance
-  disposers.push(() => stopManagedBackend(baseUrl));
-
-  return () => {
-    while (disposers.length) {
-      const fn = disposers.pop();
+  // Connection checks the owner principal for exact Fetch routes, including on Desktop.
+  ctx.connection.fetch.register({
+    path: "/api/kb-loom", methods: ["POST"], requestBody: "buffered",
+    fetch: async request => {
+      const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
       try {
-        fn();
-      } catch {
-        // ignore cleanup errors on unload
+        const { action, settings, sessionId } = await request.json();
+        if (action === "settings") return json(manager.config);
+        if (action === "save") {
+          await manager.save(settings);
+          return json(manager.config);
+        }
+        if (!["open", "start"].includes(action) || !sessionId || typeof sessionId !== "string") return json({}, 400);
+        const info = await manager.connect(sessionId, action === "start" || manager.config.autoStart);
+        let model = "";
+        try { model = (await selectedModel(ctx, sessionId)).model; } catch { /* library remains accessible offline */ }
+        return json({ ...info, model, version: VERSION });
+      } catch (error) {
+        const message = String(error?.message ?? "");
+        return json({ error: /^(请选择|端口|KB Loom|请先|后端未|无法连接)/.test(message) ? message : "无法打开或保存 KB Loom，请检查插件设置。" }, 400);
       }
-    }
-  };
+    },
+  });
+
+  function invoke(args, agent) {
+    const { action, target, note, content } = args;
+    return dispatchKbChief({ manager, sessionId: agent?.session?.id ?? agent?.id ?? "", action, target, note, content });
+  }
+  ctx.effect(() => ctx.commands.register({
+    name: "kb", definitionId: "dsh-kb-loom/kb",
+    description: "KB Loom · /kb library | query | ingest | lint | deep_read | status",
+    input: { hint: "[library|query|ingest|lint|deep_read|status] [target]" },
+    async handler({ rawInput = "", agent, signal } = {}) {
+      signal?.throwIfAborted();
+      try {
+        const result = await invoke(parseKbCommand("/kb " + rawInput.trim()), agent);
+        return { kind: "success", text: formatCommandResult(result) };
+      } catch (err) {
+        return { kind: "error", text: "KB Loom · " + err.message };
+      }
+    },
+  }));
+  ctx.effect(() => ctx.tools.register({
+    ...KB_CHIEF_TOOL_SCHEMA,
+    execute: (args, exec) => invoke(args, exec?.agent),
+  }));
 }

@@ -157,6 +157,18 @@ class VaultManager:
         except ValueError:
             return False
 
+    def paper_data(self, slug: str, relative: str, *, write: bool = False) -> Path:
+        """Keep DSH-generated data separate. Read legacy work and courses in place."""
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,120}", slug):
+            raise ValueError("Invalid paper slug")
+        current = self.resolve_inside(f"derived/papers/{slug}/{relative}")
+        legacy = self.resolve_inside(f"raw/papers/{slug}/{relative}")
+        if not write:
+            return current if current.exists() else legacy
+        if os.environ.get("KB_DSH_CHILD") == "1" or current.exists():
+            return self.assert_writable_by_bot(current)
+        return legacy
+
     def assert_writable_by_bot(self, rel_path: str | Path, allow_raw_append: bool = False) -> Path:
         """Enforce SSOT v1.4 raw/ hard read-only protection."""
         target = self.resolve_inside(rel_path)

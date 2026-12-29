@@ -1,9 +1,32 @@
 {
-  "name": "dsh-kb-loom-plugin",
-  "version": "0.2.6",
+  "name": "dsh-kb-loom",
+  "version": "0.3.0",
   "license": "Apache-2.0",
-  "private": true,
   "type": "module",
+  "icon": "./icon.svg",
   "main": "./index.js",
-  "description": "Zero-Fork dsh Cordis plugin bridge for dsh-kb-loom: exposes /kb command, kb_chief tool, and silent local backend auto-start."
+  "description": "KB Loom · A session-aware paper library, knowledge graph and study workbench for DeepSeek Harness.",
+  "homepage": "https://github.com/LuckyZ10/dsh-kb-loom",
+  "repository": { "type": "git", "url": "git+https://github.com/LuckyZ10/dsh-kb-loom.git" },
+  "engines": { "dsh": ">=0.4.0-rc.1 <0.5.0" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
 }

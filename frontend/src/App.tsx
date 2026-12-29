@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, BookMarked, Bot, GitBranch, MessageSquare, ShieldCheck } from "lucide-react";
 import { api, subscribeRunStream } from "./api";
+import { hosted, hostModel } from "./host";
 import { ChiefChat } from "./components/ChiefChat";
 import { CourseView } from "./components/CourseView";
 import { KnowledgeGraphView } from "./components/KnowledgeGraphView";
@@ -19,11 +20,11 @@ function nowClock(): string {
 }
 
 export function App() {
-  const [tab, setTab] = useState<ActiveTab>("chief");
+  const [tab, setTab] = useState<ActiveTab>(hosted ? "library" : "chief");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [doctorStatus, setDoctorStatus] = useState<string>("checking");
   const [runMode, setRunMode] = useState<string>("checking");
-  const [appVersion, setAppVersion] = useState<string>("0.2.6");
+  const [appVersion, setAppVersion] = useState<string>("");
   const [activeProviderId, setActiveProviderId] = useState<string>("mock");
   const [pendingOpenNodeId, setPendingOpenNodeId] = useState<string | null>(null);
   const [courseSlug, setCourseSlug] = useState<string | null>(null);
@@ -257,12 +258,15 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={hosted ? "app-shell hosted" : "app-shell"}>
       <header className="topbar">
         <div className="brand">
-          <strong className="brand-title">Karpathy KB Harness</strong>
+          <strong className="brand-title">KB Loom</strong>
           <span className="badge primary mono">v{appVersion}</span>
-          <span className={`badge ${doctorStatus === "ok" ? "success" : "warn"}`}>
+          {hosted ? <span className={`badge ${runMode === "offline" || !hostModel ? "warn" : "success"}`}
+            title="使用当前 DSH 会话选择的模型，切换模型后下次调用生效">
+            {runMode === "offline" ? "连接中断，请重开标签" : hostModel ? "DSH · " + hostModel : "请在 DSH 选择模型"}
+          </span> : <><span className={`badge ${doctorStatus === "ok" ? "success" : "warn"}`}>
             <ShieldCheck size={11} /> doctor: {doctorStatus}
           </span>
           <ProviderPopover
@@ -278,13 +282,13 @@ export function App() {
               refreshHealth();
               refreshMetadata();
             }}
-          />
+          /></>}
         </div>
 
         <nav className="nav-tabs">
-          <button className={`tab-btn ${tab === "chief" ? "active" : ""}`} onClick={() => setTab("chief")}>
+          {!hosted && <button className={`tab-btn ${tab === "chief" ? "active" : ""}`} onClick={() => setTab("chief")}>
             <MessageSquare size={14} /> Chief 主入口
-          </button>
+          </button>}
           <button className={`tab-btn ${tab === "library" ? "active" : ""}`} onClick={() => setTab("library")}>
             <BookMarked size={14} /> 图书馆
           </button>
@@ -295,16 +299,16 @@ export function App() {
               refreshMetadata();
             }}
           >
-            <GitBranch size={14} /> 视图 A · 知识图谱
+            <GitBranch size={14} /> 知识图谱
           </button>
           <button className={`tab-btn ${tab === "trace" ? "active" : ""}`} onClick={() => setTab("trace")}>
-            <Activity size={14} /> 视图 B · 实时管线
+            <Activity size={14} /> 实时管线
           </button>
         </nav>
 
-        <button className={`btn sm ${drawerOpen ? "primary" : ""}`} onClick={() => setDrawerOpen((o) => !o)}>
+        {!hosted && <button className={`btn sm ${drawerOpen ? "primary" : ""}`} onClick={() => setDrawerOpen((o) => !o)}>
           <Bot size={14} /> {drawerOpen ? "收起幕后团队" : "显示幕后团队 (6)"}
-        </button>
+        </button>}
       </header>
 
       <MiniProgressBar
@@ -320,7 +324,7 @@ export function App() {
 
       <div className="workspace-body">
         <main className="main-pane">
-          {tab === "chief" && (
+          {!hosted && tab === "chief" && (
             <ChiefChat
               messages={messages}
               runs={runs}

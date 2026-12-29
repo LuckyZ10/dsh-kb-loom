@@ -1886,3 +1886,36 @@ html, body, #root {
   color: #64748b;
   margin-top: 6px;
 }
+
+.paper-table { overflow-x: auto; margin: 12px 0; }
+.paper-table table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.paper-table th, .paper-table td { padding: 7px 10px; border: 1px solid var(--border); text-align: left; }
+.paper-table th { background: var(--panel-alt); }
+.hosted .topbar { padding: 9px 12px; gap: 8px; flex-wrap: wrap; }
+.hosted .brand { min-width: 0; gap: 6px; }
+.hosted .brand .badge:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.hosted .nav-tabs { max-width: 100%; overflow-x: auto; }
+.hosted .tab-btn { white-space: nowrap; padding: 7px; }
+.hosted .lib-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,330px),1fr)); }
+.hosted .lib-card { overflow-wrap: anywhere; }
+.hosted .lib-filters { max-height: 26vh; overflow: auto; }
+.hosted .lib-body, .hosted .lib-filters, .hosted .lib-toolbar { padding: 10px 12px; }
+.course-question { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px; padding: 8px; background: white; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+.course-question input { min-width: 120px; flex: 1; font: inherit; padding: 6px; border: none; }
+.course-question span { color: var(--muted); font-size: 12px; }
+@media (max-width: 740px) {
+  .hosted .course-body { grid-template-columns: 100%; grid-template-rows: minmax(105px,22%) 1fr; }
+  .hosted .course-topbar, .hosted .course-reader-pane, .hosted .course-reader-card { padding: 10px; }
+  .hosted .course-topbar strong { overflow-wrap: anywhere; }
+  .hosted .course-topbar { overflow: auto; max-height: 29vh; }
+  .hosted .lib-card-head, .hosted .note-reader-head, .hosted .obsidian-hud-top { flex-wrap: wrap; }
+  .hosted .rf-toolbar { padding: 8px; overflow: auto; max-height: 25vh; }
+  .hosted .rf-body { flex-direction: column; }
+  .hosted .rf-inspector { width: 100%; max-height: 42%; border-top: 1px solid var(--border); }
+  .hosted .note-reader-backdrop { padding: 4px; }
+  .hosted .note-reader-modal { width: 100%; max-height: 97vh; }
+  .hosted .note-reader-head, .hosted .note-reader-body { padding: 10px; }
+  .hosted .note-reader-head { max-height: 28vh; overflow: auto; }
+  .hosted .obsidian-legend { max-height: 25%; overflow: auto; }
+}

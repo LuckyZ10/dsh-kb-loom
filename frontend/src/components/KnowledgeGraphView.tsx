@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hosted, PaperImage, sendQuestion } from "../host";
 import {
   forceCollide,
   forceLink,
@@ -149,7 +150,7 @@ function stripFrontmatter(raw: string): string {
 }
 
 const FEEDBACK_TYPES: { id: FeedbackIssueType; label: string }[] = [
-  { id: "question", label: "提问 @chief" },
+  { id: "question", label: hosted ? "问 DSH" : "提问 @chief" },
   { id: "title_wrong", label: "标题错" },
   { id: "domain_wrong", label: "领域错" },
   { id: "figure_broken", label: "切图碎/缺" },
@@ -221,7 +222,7 @@ function FigRefChip({
       </button>
       {hover && (
         <span className="md-fig-popover">
-          <img src={fig.url} alt={fig.caption || label} />
+          <PaperImage src={fig.url} alt={fig.caption || label} />
           <span className="md-fig-popover-cap">
             {fig.source_page ? `#p${fig.source_page} · ` : ""}
             {fig.caption || label}
@@ -263,7 +264,7 @@ function renderInline(
         </button>
       );
     } else if (tok.startsWith("**") && tok.endsWith("**")) {
-      nodes.push(<strong key={`${keyPrefix}-b-${idx++}`}>{tok.slice(2, -2)}</strong>);
+      nodes.push(<strong key={`${keyPrefix}-b-${idx++}`}>{renderInline(tok.slice(2, -2), keyPrefix + "-bold", onWikilinkClick, figures, onImageClick)}</strong>);
     } else if (tok.startsWith("`") && tok.endsWith("`")) {
       nodes.push(<code key={`${keyPrefix}-c-${idx++}`}>{tok.slice(1, -1)}</code>);
     } else if (m[2] && m[3] && onImageClick) {
@@ -303,8 +304,22 @@ export function MarkdownView({ content, compact = false, figures, onWikilinkClic
     }
   };
 
+  let skipThrough = -1;
+  const cells = (s: string) => s.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
   lines.forEach((rawLine, i) => {
+    if (i <= skipThrough) return;
     const line = rawLine.trim();
+    if (line.includes("|") && lines[i + 1]?.includes("|") && cells(lines[i + 1]).every(c => /^:?-{3,}:?$/.test(c))) {
+      flushList(`ul-${i}`);
+      let end = i + 2;
+      while (end < lines.length && lines[end].includes("|")) end++;
+      skipThrough = end - 1;
+      const row = (s: string, key: number, Cell: "th" | "td") =>
+        <tr key={key}>{cells(s).map((c, j) => <Cell key={j}>{renderInline(c, `t-${i}-${key}-${j}`, onWikilinkClick, figures, onImageClick)}</Cell>)}</tr>;
+      blocks.push(<div key={`table-${i}`} className="paper-table"><table><thead>{row(line, i, "th")}</thead>
+        <tbody>{lines.slice(i + 2, end).map((s, j) => row(s, j, "td"))}</tbody></table></div>);
+      return;
+    }
     if (!line) {
       flushList(`ul-${i}`);
       return;
@@ -318,7 +333,7 @@ export function MarkdownView({ content, compact = false, figures, onWikilinkClic
       const url = path.startsWith("http") || path.startsWith("/") ? path : `/api/assets/file?id=${encodeURIComponent(path)}`;
       blocks.push(
         <figure key={`fig-${i}`} className="md-inline-fig">
-          <img
+          <PaperImage
             src={url}
             alt={alt}
             loading="lazy"
@@ -381,6 +396,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
   const [fbMsg, setFbMsg] = useState<string>("");
   const [fbBusy, setFbBusy] = useState<boolean>(false);
   const [fbResult, setFbResult] = useState<FeedbackEntry | null>(null);
+  const [receipt, setReceipt] = useState("");
   const [summaryOpen, setSummaryOpen] = useState<boolean>(false);
   const [paperInteractions, setPaperInteractions] = useState<FeedbackEntry[]>([]);
   const [reingestNotice, setReingestNotice] = useState<string>("");
@@ -1058,6 +1074,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
   };
 
   const openInlineAsk = (type: FeedbackIssueType) => {
+    setReceipt("");
     setFbType(type);
     setFbResult(null);
     setSummaryOpen(false);
@@ -1065,7 +1082,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
     // Expand right next to the highlighted text instead of jumping to top!
     if (selPopover && modalRef.current) {
       const mRect = modalRef.current.getBoundingClientRect();
-      const cardW = 396;
+      const cardW = Math.min(396, mRect.width - 24);
       const cardMaxH = 260;
       const clampedLeft = Math.max(cardW / 2 + 12, Math.min(mRect.width - cardW / 2 - 12, selPopover.left));
       let nextTop = selPopover.top;
@@ -1081,10 +1098,17 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
   };
 
   const handleSubmitFeedback = async () => {
-    if (!fbMsg.trim() || !selectedNode) return;
+    if (!fbMsg.trim() || !selectedNode || fbBusy) return;
     setFbBusy(true);
     setFbResult(null);
+    setReceipt("");
     try {
+      if (hosted && fbType === "question") {
+        await sendQuestion(selectedNode.id, selectedQuote || selectedNode.title, fbMsg.trim());
+        setReceipt("已发送到当前 DSH 会话，请在对话中查看回答。");
+        setFbMsg("");
+        return;
+      }
       const res = await api.createFeedback({
         slug: deriveSlug(selectedNode),
         note_id: selectedNode.id,
@@ -1095,8 +1119,8 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
       setFbResult(res.entry);
       setFbMsg("");
       await refreshPaperInteractions(selectedNode);
-    } catch {
-      // ignore inline error cleanly
+    } catch (err) {
+      setReceipt(String(err));
     } finally {
       setFbBusy(false);
     }
@@ -1663,7 +1687,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
               {preview?.kind === "image" && preview.url && (
                 <div className="card">
                   <div className="small-muted" style={{ marginBottom: 6 }}>图表附件预览：</div>
-                  <img
+                  <PaperImage
                     src={preview.url}
                     alt={selectedNode.title}
                     style={{ width: "100%", borderRadius: 8, cursor: "zoom-in" }}
@@ -1692,7 +1716,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                         onClick={() => setLightboxFig(fig)}
                         title={fig.caption}
                       >
-                        <img src={fig.url} alt={fig.caption} loading="lazy" />
+                        <PaperImage src={fig.url} alt={fig.caption} loading="lazy" />
                         <div className="fig-thumb-meta">
                           {fig.source_page ? <strong>#p{fig.source_page} · </strong> : null}
                           {fig.caption}
@@ -1721,7 +1745,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                           onClick={() => setLightboxFig(fig)}
                           title={fig.caption}
                         >
-                          <img src={fig.url} alt={fig.caption} loading="lazy" />
+                          <PaperImage src={fig.url} alt={fig.caption} loading="lazy" />
                           <div className="fig-thumb-meta">
                             {fig.source_page ? <strong>#p{fig.source_page} · </strong> : null}
                             {fig.caption}
@@ -1804,7 +1828,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                 onMouseDown={(e) => e.preventDefault()}
               >
                 <button type="button" className="rfp-btn primary" onClick={() => openInlineAsk("question")}>
-                  <MessageSquarePlus size={12} /> 问 @chief
+                  <MessageSquarePlus size={12} /> {hosted ? "问 DSH" : "问 @chief"}
                 </button>
                 <button type="button" className="rfp-btn warn" onClick={() => openInlineAsk("missing_point")}>
                   标疑 / 反馈
@@ -1869,7 +1893,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                     value={fbMsg}
                     onChange={(e) => setFbMsg(e.target.value)}
                     placeholder={
-                      fbType === "question" ? "直接针对这段话向 @chief 提问…" : "写下疑虑或消化问题…"
+                      fbType === "question" ? (hosted ? "针对选段提问，发送到当前会话" : "直接针对这段话向 @chief 提问…") : "写下疑虑或消化问题…"
                     }
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) handleSubmitFeedback();
@@ -1889,6 +1913,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                     <Send size={12} /> {fbBusy ? "处理…" : "发送"}
                   </button>
                 </div>
+                {receipt && <div role="status" className="rfc-result">{receipt}</div>}
                 {fbResult && (
                   <div className="rfc-result">
                     <div className="small-muted">
@@ -1949,7 +1974,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                     window.setTimeout(() => fbInputRef.current?.focus(), 60);
                   }}
                 >
-                  <MessageSquarePlus size={13} /> 问 @chief
+                  <MessageSquarePlus size={13} /> {hosted ? "问 DSH" : "问 @chief"}
                 </button>
                 <button className="btn sm" onClick={() => setReaderOpen(false)}>
                   <X size={14} /> 关闭 (Esc)
@@ -1989,7 +2014,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                     onChange={(e) => setFbMsg(e.target.value)}
                     placeholder={
                       fbType === "question"
-                        ? "基于本文和划选内容，向 @chief 提问…"
+                        ? (hosted ? "问题将发送到当前 DSH 会话" : "基于本文和划选内容，向 @chief 提问…")
                         : "描述消化问题（将自动记录至 lessons/workflow/feedback_log.jsonl）…"
                     }
                     onKeyDown={(e) => {
@@ -1997,9 +2022,10 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                     }}
                   />
                   <button className="btn primary sm" onClick={handleSubmitFeedback} disabled={fbBusy || !fbMsg.trim()}>
-                    <Send size={12} /> {fbBusy ? "处理中…" : "发送并记录"}
+                    <Send size={12} /> {fbBusy ? "处理中…" : hosted && fbType === "question" ? "发送至 DSH" : "发送并记录"}
                   </button>
                 </div>
+                {receipt && <div role="status" className="rfc-result">{receipt}</div>}
                 {fbResult && (
                   <div className="reader-fb-result">
                     <div className="small-muted">
@@ -2130,7 +2156,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                         onClick={() => setLightboxFig(fig)}
                         title={fig.caption}
                       >
-                        <img src={fig.url} alt={fig.caption} loading="lazy" />
+                        <PaperImage src={fig.url} alt={fig.caption} loading="lazy" />
                         <div className="fig-thumb-meta">
                           {fig.source_page ? <strong>#p{fig.source_page} · </strong> : null}
                           {fig.caption}
@@ -2157,7 +2183,7 @@ export function KnowledgeGraphView({ graph, onRefresh, pendingOpenNodeId, onPend
                 <X size={13} /> 关闭
               </button>
             </div>
-            <img src={lightboxFig.url} alt={lightboxFig.caption} />
+            <PaperImage src={lightboxFig.url} alt={lightboxFig.caption} />
             <div className="mono small-muted">{lightboxFig.id}</div>
           </div>
         </div>

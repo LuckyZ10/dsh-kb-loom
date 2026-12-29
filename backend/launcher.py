@@ -39,13 +39,14 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--vault", default="")
     ap.add_argument("--no-open", action="store_true", help="Do not auto-open browser")
+    ap.add_argument("--dsh", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     from backend.config import APP_HOME, APP_VERSION
 
     cfg_file = APP_HOME / "kb-loom.config.json"
     file_cfg: dict = {}
-    if cfg_file.is_file():
+    if not args.dsh and cfg_file.is_file():
         try:
             file_cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
         except Exception:
@@ -61,16 +62,44 @@ def main() -> None:
     os.environ["VAULT_PATH"] = vault
     Path(vault).mkdir(parents=True, exist_ok=True)
 
-    url = f"http://{args.host}:{port}/"
+    if args.dsh:
+        os.environ["KB_DSH_CHILD"] = "1"
+        os.environ["KB_PROVIDER_MODE"] = "mock"  # skip any standalone provider discovery
+        from backend.dsh_bridge import host
+        assert host is not None
+        sys.stdout = sys.stderr  # only the private pipe writer may emit protocol frames
+
+    import asyncio
+    import socket
+    import uvicorn
+    from backend.main import app
+
+    sock = socket.socket()
+    if sys.platform == "win32":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    address = "127.0.0.1" if args.dsh else args.host
+    try:
+        sock.bind((address, port))
+    except OSError:
+        sock.bind((address, 0))
+    port = sock.getsockname()[1]
+    if args.dsh:
+        async def serve() -> None:
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            host.listen()
+            host.write({"type": "ready", "version": APP_VERSION, "port": port})
+            await server.serve(sockets=[sock])
+
+        asyncio.run(serve())
+        return
+
+    url = f"http://{address}:{port}/"
     print(f"KB Loom v{APP_VERSION} starting on {url}")
     print(f"Vault: {vault}")
     if not args.no_open and getattr(sys, "frozen", False):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
 
-    import uvicorn
-    from backend.main import create_app
-
-    uvicorn.run(create_app(), host=args.host, port=port, log_level="info")
+    uvicorn.Server(uvicorn.Config(app, log_level="info")).run(sockets=[sock])
 
 
 if __name__ == "__main__":

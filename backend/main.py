@@ -15,6 +15,7 @@ from pypdf.generic import ContentStream, NameObject
 from backend.config import APP_HOME, APP_VERSION, REPO_ROOT, AppConfig, get_config
 from backend.course import generate_course, get_course, get_course_lesson, update_course_progress
 from backend.doctor import run_doctor
+from backend.dsh_bridge import host
 from backend.engine import HarnessEngine
 from backend.models import (
     ArbitrateRequest,
@@ -88,21 +89,26 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
     engine = HarnessEngine(cfg=config, step_delay_s=step_delay_s)
 
     app = FastAPI(title="Karpathy KB Harness", version=APP_VERSION)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    if host is not None:
+        host.install(app)
+    else:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+            allow_methods=["*"], allow_headers=["*"],
+        )
     app.state.engine = engine
     app.state.config = config
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
+        if host is not None:
+            return {"ok": True, "service": "kb-loom", "version": APP_VERSION,
+                    "mode": "dsh", "active_provider_id": "dsh", "configured_mode": "dsh"}
         live_ready = config.active_provider_id != "mock" and config.has_live_credentials()
         return {
             "ok": True,
+            "service": "kb-loom",
             "version": APP_VERSION,
             "vault_path": str(config.vault_path),
             "mode": "live" if live_ready else "mock",
@@ -532,7 +538,7 @@ def create_app(cfg: AppConfig | None = None, step_delay_s: float = 0.25) -> Fast
         if req.issue_type == "question":
             ctx_excerpt = ""
             if req.slug:
-                pkt_path = engine.vm.root / "raw" / "papers" / req.slug / "work" / "rough_read_packet.json"
+                pkt_path = engine.vm.paper_data(req.slug, "work/rough_read_packet.json")
                 if pkt_path.is_file():
                     try:
                         import json as _json

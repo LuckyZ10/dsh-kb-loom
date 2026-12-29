@@ -1,7 +1,0 @@
-# Safe patch snippet for dsh `web` profile ONLY.
-# NOTE: Must point to the full ESM entry file `.../index.js` (NOT a directory).
-- insert:
-    - id: karpathy-kb
-      name: "<INSTALL_DIR>/plugins/karpathy-kb/index.js"
-      config:
-        baseUrl: "http://127.0.0.1:18765"

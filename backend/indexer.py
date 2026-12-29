@@ -997,7 +997,7 @@ class VaultIndexer:
                     provider_used = fm.get("rough_read_provider", "")
                     dom = _infer_domain(f"{title}\n{body}", fm.get("domain"))
 
-                pkt_path = pdir / "work" / "rough_read_packet.json"
+                pkt_path = self.vm.paper_data(slug, "work/rough_read_packet.json")
                 full_chars = 0
                 inc_chars = 0
                 refs_status = "pending"
@@ -1014,11 +1014,12 @@ class VaultIndexer:
                     except Exception:
                         pass
                 else:
-                    ext_path = pdir / "work" / "extracted_text.txt"
+                    ext_path = self.vm.paper_data(slug, "work/extracted_text.txt")
                     if ext_path.is_file():
                         full_chars = len(ext_path.read_text(encoding="utf-8", errors="replace"))
-                if refs_status == "pending" and (pdir / "references.txt").is_file():
-                    refs_lines = [ln for ln in (pdir / "references.txt").read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+                references = self.vm.paper_data(slug, "references.txt")
+                if refs_status == "pending" and references.is_file():
+                    refs_lines = [ln for ln in references.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
                     refs_status = "ok"
                     refs_count = len(refs_lines)
 

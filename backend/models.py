@@ -104,7 +104,7 @@ class ArbitrateRequest(BaseModel):
 
 
 class DeepReadRequest(BaseModel):
-    slug: str
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,120}$")
     extra_focus: list[str] = Field(default_factory=list)
     custom_reviewers: list[str] = Field(default_factory=list)
     max_tokens_budget: int | None = None

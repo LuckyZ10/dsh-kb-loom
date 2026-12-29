@@ -229,6 +229,9 @@ class ProviderRouter:
         estimated_in_tokens: int = 2400,
         cache_ratio: float = 0.72,
     ) -> dict[str, Any]:
+        from backend.dsh_bridge import host
+        if host is not None:
+            return await host.complete(bot_id, system_prompt, user_prompt)
         route = self.cfg.route_for(bot_id)
         t0 = time.perf_counter()
 

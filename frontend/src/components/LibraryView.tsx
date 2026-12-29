@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hosted, downloadSource } from "../host";
 import { BookMarked, BookOpen, ExternalLink, FilePlus2, FileText, FlaskConical, GraduationCap, MessageSquarePlus, RefreshCw, Search, Sparkles } from "lucide-react";
 import { api } from "../api";
 import type { LibraryItem, LibraryResponse } from "../types";
@@ -49,6 +50,8 @@ export function LibraryView({ onReingest, onDeepRead, onUploadPrimary, onOpenNot
     try {
       const res = await api.getLibrary({ domain, status, kind, q });
       setData(res);
+    } catch (err) {
+      setToast(String(err));
     } finally {
       setLoading(false);
     }
@@ -241,7 +244,9 @@ export function LibraryView({ onReingest, onDeepRead, onUploadPrimary, onOpenNot
                   )}
 
                   <div className="lib-actions">
-                    <a
+                    {hosted ? <button className="btn sm" onClick={() => downloadSource(it.raw_rel_path).catch(e => setToast(String(e)))}>
+                      <ExternalLink size={12} /> 下载原文
+                    </button> : <a
                       className="btn sm"
                       href={`/api/assets/file?id=${encodeURIComponent(it.raw_rel_path)}`}
                       target="_blank"
@@ -249,7 +254,7 @@ export function LibraryView({ onReingest, onDeepRead, onUploadPrimary, onOpenNot
                       style={{ textDecoration: "none" }}
                     >
                       <ExternalLink size={12} /> 打开原文
-                    </a>
+                    </a>}
                     {it.source_note_id && (
                       <button className="btn primary sm" onClick={() => onOpenNote(it.source_note_id!)}>
                         <BookOpen size={12} /> 打开来源页
