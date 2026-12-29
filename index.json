@@ -1,67 +1,38 @@
 {
   "format": 1,
   "title": {
-    "en": "dsh-kb-loom Plugin Index",
-    "zh-CN": "dsh-kb-loom 知识星系插件索引"
-  },
-  "description": {
-    "en": "Official Format 1 plugin index for LuckyZ10/dsh-kb-loom (DeepSeek Harness).",
-    "zh-CN": "LuckyZ10/dsh-kb-loom 官方 Format 1 插件索引（零 Fork 挂载 /kb 与 kb_chief，自动无黑框拉起本地后端）。"
-  },
-  "generatedAt": "2026-12-29T14:21:20Z",
-  "metadata": {
-    "categories": [
-      {
-        "id": "knowledge-base",
-        "title": {
-          "en": "Knowledge Base",
-          "zh-CN": "知识库与论文"
-        }
-      }
-    ]
+    "en": "KB Loom",
+    "zh": "KB Loom 论文工作台"
   },
   "plugins": [
     {
       "name": "dsh-kb-loom",
-      "title": {
-        "en": "KB Loom (Knowledge Constellation)",
-        "zh-CN": "KB Loom · 活体知识星系"
-      },
-      "description": {
-        "en": "Weave papers, whole figures/tables, and live Q&A into a self-evolving knowledge constellation on DeepSeek Harness (dsh).",
-        "zh-CN": "把零散论文、完整图表/表格、划选问答与课程微课，编织成活体知识星系（暴露 /kb 与 kb_chief，自动无黑框拉起后端）。"
-      },
       "author": "LuckyZ10",
       "homepage": "https://github.com/LuckyZ10/dsh-kb-loom",
-      "icon": "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/docs/assets/hero-banner.jpg",
       "repository": {
-        "url": "https://github.com/LuckyZ10/dsh-kb-loom",
-        "directory": "."
+        "url": "https://github.com/LuckyZ10/dsh-kb-loom"
       },
-      "metadata": {
-        "category": "knowledge-base",
-        "keywords": [
-          "dsh-plugin",
-          "knowledge-base",
-          "wiki",
-          "pdf",
-          "research"
-        ],
-        "labels": [
-          "installable"
-        ]
+      "icon": "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/79272ce087fac658581366be548aaffec861d3a4/icon.svg",
+      "title": {
+        "en": "KB Loom",
+        "zh": "KB Loom"
+      },
+      "description": {
+        "en": "Open your paper library, graph and courses beside the current DSH conversation.",
+        "zh": "在当前会话旁打开论文图书馆、知识图谱和四层课程。划选提问沿用 DSH 的模型与历史记录。"
       },
       "versions": [
         {
-          "version": "0.2.6",
-          "publishTimestamp": 1798554080,
+          "version": "0.3.0",
+          "publishTimestamp": 1798556312,
           "source": {
             "type": "git",
             "url": "https://github.com/LuckyZ10/dsh-kb-loom.git",
-            "commit": "b20b671a916baa243d8aaa759ef70d31e0ac3339",
-            "path": "."
+            "commit": "79272ce087fac658581366be548aaffec861d3a4"
           },
-          "engines": {}
+          "engines": {
+            "dsh": ">=0.4.0-rc.1 <0.5.0"
+          }
         }
       ]
     }
