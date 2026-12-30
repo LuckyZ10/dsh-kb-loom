@@ -12,7 +12,9 @@ window.__ModuleLoader__.load({
 
     async function call(body) {
       const res = await fetch("/api/kb-loom", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        method: "POST", headers: { "Content-Type": "application/json",
+          ...(body.action === "prepare-runtime" ? { "X-KB-Loom-Setup": "confirm" } : {}) },
+        body: JSON.stringify(body),
         cache: "no-store", signal: AbortSignal.timeout(40000),
       });
       const data = await res.json();
@@ -129,6 +131,39 @@ window.__ModuleLoader__.load({
       } }, tip || label));
     }
 
+    function RuntimeSetup({ onReady }) {
+      const [state, setState] = useState({ state: "checking", message: "正在检查本机环境…" });
+      const [attempt, setAttempt] = useState(0);
+      useEffect(() => {
+        let active = true, timer, working = false;
+        async function update(action) {
+          try {
+            const status = await call({ action });
+            if (!active) return;
+            setState(status);
+            if (status.state === "working") {
+              working = true;
+              timer = setTimeout(() => update("runtime"), 1250);
+            } else if (status.state === "ready" && (working || attempt)) onReady?.();
+          } catch {
+            if (active) setState({ state: "offline", message: "无法获取运行状态，请重新打开此页。" });
+          }
+        }
+        update(attempt ? "prepare-runtime" : "runtime");
+        return () => { active = false; clearTimeout(timer); };
+      }, [attempt]);
+      const needsSetup = ["missing", "failed"].includes(state.state);
+      return h("section", { style: { ...control, cursor: "default", display: "grid", gap: 8, lineHeight: 1.6 } },
+        h("strong", null, "运行环境"),
+        h("span", { role: "status" }, state.message),
+        needsSetup && h("small", null, "使用 Python 3.11+ 在 ~/.kb-loom/runtime 中创建独立环境并从 PyPI 下载依赖。若缺少 Python，可由已安装的 uv 下载。两者均无时，请先安装其中一个并重启 DSH。"),
+        needsSetup && h("button", { type: "button", style: { ...primary, justifySelf: "start" },
+          onClick: () => {
+            setState({ state: "checking", message: "正在准备…" });
+            setAttempt(n => n + 1);
+          } }, state.state === "failed" ? "重试准备独立环境" : "准备独立环境"));
+    }
+
     function Settings() {
       const pet = usePet();
       const [values, setValues] = useState(null);
@@ -160,7 +195,8 @@ window.__ModuleLoader__.load({
           h("button", { type: "button", style: control, onClick: () => storePet({}) }, "复位小书灵")),
         h("small", null, "更换目录不会搬移文件。模型由当前 DSH 会话提供，消化论文会使用所选模型的额度。"),
         h("div", null, h("button", { type: "submit", style: primary, disabled: busy }, busy ? "保存中…" : "保存设置")),
-        h("p", { role: "status" }, notice));
+        notice && h("p", { role: "status" }, notice),
+        h(RuntimeSetup));
     }
 
     function Panel({ loomSession, sendLoom, watchLoomModels }) {
@@ -193,6 +229,7 @@ window.__ModuleLoader__.load({
       }, [loomSession, attempt]);
       if (!info) return h("div", { style: { padding: 26, lineHeight: 1.7 } },
         h("strong", null, "KB Loom"), h("p", { role: "status" }, error || "正在打开本地图书馆…"),
+        error && h(RuntimeSetup, { onReady: () => retry(n => n + 1) }),
         error && h("button", { style: primary, onClick: () => retry(n => n + 1) }, "启动并打开"));
       function connect(event) {
         channel.current?.close();

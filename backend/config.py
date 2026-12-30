@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.3.3"
 VALID_REASONING_EFFORTS: tuple[str, ...] = ("", "none", "low", "medium", "high", "xhigh", "max")
 # Support both source checkout and PyInstaller frozen builds (sys._MEIPASS)
 REPO_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))

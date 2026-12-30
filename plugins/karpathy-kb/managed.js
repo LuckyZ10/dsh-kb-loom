@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { Runtime } from "./runtime.js";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const VERSION = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
@@ -78,6 +79,7 @@ export class ManagedBackend {
     this.ctx = ctx;
     this.root = root;
     this.settingsPath = settingsPath;
+    this.runtime = new Runtime(root, path.dirname(settingsPath), childEnvironment());
     const saved = fs.existsSync(settingsPath) ? JSON.parse(fs.readFileSync(settingsPath, "utf8")) : {};
     this.config = validated({ ...DEFAULT, ...defaults, ...saved });
     this.worker = null;
@@ -135,11 +137,10 @@ export class ManagedBackend {
   async ensureBackendRunning(start = this.config.autoStart) {
     if (this.worker) return this.worker.ready;
     if (!start) throw new Error("后端未启动。点击「启动并打开」，或在插件设置开启按需自启。");
+    if (this.runtime.job) throw new Error("KB Loom 正在准备环境，请稍后再试。");
     const { vaultPath, port } = this.config;
-    const exe = path.join(this.root, "kb-loom.exe");
-    const bundled = process.platform === "win32" && fs.existsSync(exe);
-    const cmd = bundled ? exe : process.platform === "win32" ? "python" : "python3";
-    const args = [...(bundled ? [] : ["-m", "backend.launcher"]), "--dsh", "--no-open",
+    const { cmd, args: launch } = this.runtime.command();
+    const args = [...launch, "--dsh", "--no-open",
       "--port", String(port), "--vault", vaultPath];
     const child = spawn(cmd, args, { cwd: this.root, windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
       env: childEnvironment() });
@@ -155,7 +156,7 @@ export class ManagedBackend {
         clearTimeout(deadline);
         if (this.worker === w) this.stop();
         for (const waiter of w.waiters.values()) waiter(false);
-        reject(new Error("KB Loom 未能启动，请检查 Python 依赖或同版本 kb-loom.exe、目录和端口设置。"));
+        reject(new Error("KB Loom 未能启动。请在小书灵或插件设置中检查运行环境和目录权限。"));
       };
       child.once("error", fail);
       child.once("exit", fail);

@@ -1,6 +1,11 @@
 # KB Loom for DeepSeek Harness
 
-在 DSH Desktop 0.4.0-rc.1 打开「插件 → 发现」，添加 [KB Loom 索引](https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json)。确认 Git 来源后安装并启用。通过「我的 → KB Loom → 设置」修改知识库路径、首选端口和按需自启。Python 需要能从桌面程序的 PATH 启动，依赖见根目录 requirements.txt。
+## 安装和自检
+
+1. 在 [公开仓库首页](https://github.com/LuckyZ10/dsh-kb-loom#readme) 复制安装提示词，发送到 DSH Desktop 0.4.0-rc.1，核对来源并按提示审批。若当前会话没有 `plugin_manager`，将首页的安装地址粘贴到「插件 → 我的 → 添加插件」。安装会影响当前配置下的所有会话。
+2. 发 `/kb status` 查看版本和后端环境。此检查不会连接知识库。若 DSH 要求重启，先重启再检查。在「插件 → 我的 → KB Loom → 设置」选择独立目录、端口和按需自启。
+3. 已具备依赖时直接点小书灵。缺依赖时，在设置或小书灵面板点击「准备独立环境」。它在 `~/.kb-loom/runtime/` 创建独立 Python 环境，从 PyPI 安装包内 `requirements.txt` 列出的依赖，只接受预编译包。系统需可调用 Python 3.11+（含 venv）或 uv。只有 uv 时将由它下载 Python 3.12。无需全局 pip 安装，也可自行放置同版本的 `kb-loom.exe` 到 Windows 组合包根目录。
+4. 升级请在「插件 → 发现」添加或刷新 [KB Loom 索引](https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/main/index.json)，确认 Git 来源后更新。不要为了更新而先卸载。
 
 ## 使用
 
@@ -19,6 +24,7 @@
 | --- | --- |
 | 组合包及图标 | `dsh-package-manifest/src/types.ts` 的 DshBundleManifest、DshClientManifest 和根级 icon。参考 `dsh-experimental-badge-skill-bundle` 和 `dsh-office-frame-forwarding-bundle` 的清单及 locale 元数据 |
 | 自定义索引 | `dsh-plugin-market-index/src/index.ts` 的 parseMarketIndex。每次发布锁定 40 位 Git SHA，根目录省略 path，语言键用 zh、en |
+| 对话安装 | `dsh-plugin-manager/src/tools.ts` 定义 plugin_manager 的 list_bundles、install_bundle 和 set_bundle。target 由 `dsh-plugin-market-index/src/index.ts` 的 marketInstallTarget 规则生成。需要宿主批准时遵循提示，工具不支持原地更新 |
 | 会话入口 | `dsh-client-ui-conversation/src/client/contract/slots.ts` 的 conversation.session.header.utilities 与 `dsh-client-ui-sidebar-right/src/client/service.ts` 的 openTab、hide |
 | 常驻入口 | `dsh-client-ui-layout/src/client/index.ts` 的 shell.overlay 是 root 列表。右栏「开始」卡片使用 `dsh-client-ui-sidebar-right/src/client/tab-registry.ts` 的 guide 与 SidebarRightGuideEntry |
 | 附件 | `dsh-commands/src/types.ts` 的 CommandInputDescriptor.attachments 需要显式声明。FileBlock 交给 `dsh-attachment/src/index.ts` 的 readFileStream 验证 |

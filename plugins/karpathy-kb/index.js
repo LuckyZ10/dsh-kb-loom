@@ -88,8 +88,12 @@ async function readUpload(ctx, blocks, signal) {
 export async function dispatchKbChief({ manager, sessionId = "", action, target = "", note = "", content = "", upload, signal }) {
   if (action === "status") {
     const address = manager.worker?.baseUrl;
-    return { ok: true, action, running: Boolean(address), version: VERSION,
-      summary: "KB Loom v" + VERSION + (address ? " · 运行中 · 端口 " + new URL(address).port : " · 待启动") + " · " + WORKBENCH };
+    const runtime = address ? { state: "ready", message: "运行中 · 端口 " + new URL(address).port }
+      : await manager.runtime.inspect();
+    const next = runtime.state === "ready" ? "点击小书灵打开工作台" :
+      ["missing", "failed"].includes(runtime.state) ? "点击小书灵或前往插件设置，选择「准备独立环境」" : "";
+    return { ok: true, action, running: Boolean(address), version: VERSION, runtime: runtime.state,
+      summary: ["KB Loom v" + VERSION, runtime.message, next].filter(Boolean).join(" · ") };
   }
   if (action === "deep_read") {
     return { ok: true, action, needs_approval: true,
@@ -191,7 +195,7 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
 
 export const KB_CHIEF_TOOL_SCHEMA = {
   name: "kb_chief",
-  description: "KB Loom 知识库。library 查看资料台账，query 检索证据，status 状态，ingest 追加文本，lint 体检，deep_read 提案，arbitrate 仅按明确人工裁定执行。",
+  description: "KB Loom 知识库。status 自检版本和依赖，不打开知识库。library 查看资料台账，query 检索证据，ingest 追加文本，lint 体检，deep_read 提案，arbitrate 仅按明确人工裁定执行。",
   parameters: {
     type: "object", required: ["action"], additionalProperties: false,
     properties: {
@@ -230,7 +234,7 @@ export function apply(ctx, config = {}) {
   if (config.autoStart === false) defaults.autoStart = false;
   const manager = new ManagedBackend(ctx, { defaults });
   const desktopPdfs = new DesktopPdfs();
-  ctx.effect(() => () => { desktopPdfs.clear(); manager.stop(); });
+  ctx.effect(() => () => { desktopPdfs.clear(); manager.runtime.cancel.abort(); manager.stop(); });
 
   // Connection checks the owner principal for exact Fetch routes, including on Desktop.
   ctx.connection.fetch.register({
@@ -241,6 +245,15 @@ export function apply(ctx, config = {}) {
         const { action, settings, sessionId, selection, reference } = await request.json();
         if (action === "confirm-file") return json({ matched: desktopPdfs.confirm(sessionId, reference) });
         if (action === "settings") return json(manager.config);
+        if (action === "runtime") return json(await manager.runtime.inspect());
+        if (action === "prepare-runtime") {
+          // Restricted to an explicit owner UI request. No shell, model/tool
+          // parameter, iframe message or third-party install URL is accepted.
+          if (request.headers.get("X-KB-Loom-Setup") !== "confirm") return json({}, 403);
+          const state = await manager.runtime.inspect();
+          if (manager.worker || !["missing", "failed"].includes(state.state)) return json(state);
+          return json(manager.runtime.prepare());
+        }
         if (action === "save") {
           desktopPdfs.clear();
           await manager.save(settings);
