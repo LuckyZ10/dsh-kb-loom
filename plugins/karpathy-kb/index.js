@@ -1,5 +1,6 @@
 /** Host half of the KB Loom bundle for DSH Desktop and Web. */
 import { ManagedBackend, VERSION, selectedModel } from "./managed.js";
+import { DesktopPdfs } from "./desktop-pdf.js";
 
 export const name = "karpathy-kb";
 export const inject = ["tools", "commands", "connection"];
@@ -35,7 +36,7 @@ export function parseKbCommand(text) {
   if (/^(deep_read|精读)\s+/i.test(rest)) {
     return { action: "deep_read", target: rest.replace(/^(deep_read|精读)\s+/i, "").trim(), note: "" };
   }
-  if (/^(ingest|收|入库)(?:\s|$)/i.test(rest)) {
+  if (/^(ingest|收|入库)(?:\s|@|$)/i.test(rest)) {
     return { action: "ingest", target: rest.replace(/^(ingest|收|入库)\s*/i, "").trim(), note: "" };
   }
   return { action: "query", target: rest, note: "" };
@@ -57,7 +58,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
   }
 }
 
-// Only an attachment already admitted by the DSH command service can supply file bytes.
+// Uploaded files use DSH's admitted FileBlocks, including on the web.
 async function readUpload(ctx, blocks, signal) {
   if (blocks.length !== 1 || blocks[0].type !== "file")
     throw new Error("请一次附加一份 PDF、Markdown 或 TXT 文件。");
@@ -148,7 +149,7 @@ export async function dispatchKbChief({ manager, sessionId = "", action, target 
       const filename = upload?.name ?? (target || "note.md");
       if (!upload && (/\.pdf$/i.test(filename) || (!content && !note && !target)))
         throw new Error("请在 /kb ingest 后附加 PDF 或输入一段笔记。");
-      if (!upload && /[/\\]/.test(filename)) throw new Error("无法按路径读取文件，请使用 DSH 的添加附件按钮。");
+      if (!upload && /[/\\]|^@/.test(filename)) throw new Error("无法按路径读取文件，请使用 DSH 的添加附件按钮。");
       const fd = new FormData();
       fd.append("file", upload?.blob ?? new Blob([content || note || target], { type: "text/markdown" }),
         upload || content || note ? filename : "note.md");
@@ -228,7 +229,8 @@ export function apply(ctx, config = {}) {
   if (config.port) defaults.port = config.port;
   if (config.autoStart === false) defaults.autoStart = false;
   const manager = new ManagedBackend(ctx, { defaults });
-  ctx.effect(() => () => manager.stop());
+  const desktopPdfs = new DesktopPdfs();
+  ctx.effect(() => () => { desktopPdfs.clear(); manager.stop(); });
 
   // Connection checks the owner principal for exact Fetch routes, including on Desktop.
   ctx.connection.fetch.register({
@@ -236,9 +238,11 @@ export function apply(ctx, config = {}) {
     fetch: async request => {
       const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
       try {
-        const { action, settings, sessionId, selection } = await request.json();
+        const { action, settings, sessionId, selection, reference } = await request.json();
+        if (action === "confirm-file") return json({ matched: desktopPdfs.confirm(sessionId, reference) });
         if (action === "settings") return json(manager.config);
         if (action === "save") {
+          desktopPdfs.clear();
           await manager.save(settings);
           return json(manager.config);
         }
@@ -260,7 +264,7 @@ export function apply(ctx, config = {}) {
     return dispatchKbChief({ manager, sessionId: agent?.session?.id ?? agent?.id ?? "", action, target, note, content });
   }
   ctx.effect(() => ctx.commands.register({
-    name: "kb", definitionId: "dsh-kb-loom/kb",
+    name: "kb", definitionId: "dsh-kb-loom/kb", recordInput: false,
     description: "KB Loom · /kb library | query | ingest | lint | deep_read | status",
     input: { hint: "library | ingest + 附件 | query 关键词 | lint | status", attachments: true },
     async handler({ rawInput = "", agent, signal, attachments = [] } = {}) {
@@ -269,9 +273,13 @@ export function apply(ctx, config = {}) {
         const args = parseKbCommand("/kb " + rawInput.trim());
         if (attachments.length && args.action !== "ingest")
           return { kind: "error", text: "附件仅供 /kb ingest 入库，请修改命令后再发送。" };
-        const upload = attachments.length ? await readUpload(ctx, attachments, signal) : undefined;
+        const sessionId = agent?.session?.id ?? agent?.id ?? "";
+        const isReference = args.action === "ingest" && args.target.startsWith("@");
+        if (isReference && attachments.length) throw new Error("请一次仅选择一份 PDF。");
+        const upload = isReference ? await desktopPdfs.take(sessionId, args.target, signal)
+          : attachments.length ? await readUpload(ctx, attachments, signal) : undefined;
         signal?.throwIfAborted();
-        const result = await dispatchKbChief({ manager, sessionId: agent?.session?.id ?? agent?.id ?? "", ...args, upload, signal });
+        const result = await dispatchKbChief({ manager, sessionId, ...args, upload, signal });
         return { kind: "success", text: formatCommandResult(result) };
       } catch (err) {
         return { kind: "error", text: "KB Loom · " + err.message };

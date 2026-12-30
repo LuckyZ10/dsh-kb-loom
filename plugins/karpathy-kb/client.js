@@ -229,6 +229,44 @@ window.__ModuleLoader__.load({
       });
     }
 
+    // The editor keeps actual file chips in occurrences, unlike typed @paths.
+    // Never act on an idle draft, even if it has a restored /kb command chip.
+    function watchSubmission(input, sessionId) {
+      let active = null;
+      const changed = () => {
+        const state = input.state.getSnapshot();
+        if (state.phase !== "submitting" || state.claim?.name !== "kb") {
+          active = null;
+          return;
+        }
+        if (active || state.attachmentIds.length || state.occurrences.length !== 1) return;
+        const file = state.occurrences[0];
+        if (file.source !== "reference" || file.appearance !== "file" || file.invalid ||
+            file.ref !== file.clipboardText || !/\.pdf"?$/i.test(file.ref) ||
+            !/^\s*\/kb\s+(?:ingest|收|入库)\s*$/i.test(state.draft.slice(0, file.offset)) ||
+            state.draft.slice(file.offset).trimEnd() !== file.ref) return;
+        const flight = active = {};
+        input.notify("info", "KB Loom 正在接收所选 PDF…");
+        // The command RPC and the owner Fetch route have independent transports.
+        // Only confirm an already waiting command, never cache permission for a future one.
+        void (async () => {
+          for (const delay of [0, 80, 160, 320, 640, 1000, 1200]) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (active !== flight) return;
+            const result = await call({ action: "confirm-file", sessionId, reference: file.ref });
+            if (result.matched) return;
+          }
+        })().catch(() => { /* The command times out with an actionable notice. */ });
+      };
+      const stop = input.state.subscribe(changed);
+      return () => { active = null; stop(); };
+    }
+
+    function Submission({ loomInput, loomSession }) {
+      useEffect(() => loomInput && watchSubmission(loomInput, loomSession), [loomInput, loomSession]);
+      return null;
+    }
+
     function apply(ctx) {
       const slot = (name, options, View) => ctx.effect(() => ctx.slots.inject(name,
         () => ctx.slots.register({ name, ...options }, View)));
@@ -238,6 +276,23 @@ window.__ModuleLoader__.load({
           description: () => "图书馆、知识图谱与四层课程", icon: BookIcon }],
       }));
       slot("plugins.bundle.config", { key: id }, Settings);
+      const sessionInput = sessionId => {
+        const scope = ctx.sessions.scope(sessionId);
+        return scope?.get("conversation")?.input?.for(scope);
+      };
+      slot("conversation.input.overlay", {
+        id: id + ".submission", inject: sessionId => ({
+          loomSession: sessionId, loomInput: sessionInput(sessionId),
+        }),
+      }, Submission);
+      // Blank sessions hide the transcript until an ordinary chat turn arrives.
+      ctx.on("command/executed", (sessionId, name, result) => {
+        if (name !== "kb" || !result.text) return;
+        const text = result.text.startsWith("已启动入库")
+          ? "已启动入库。点击小书灵，在「实时管线」查看进度。"
+          : result.text.split("\n")[0].slice(0, 240);
+        sessionInput(sessionId)?.notify(result.kind === "error" ? "error" : "info", text);
+      });
       function toggleLoom() {
         const bar = ctx.sidebarRight, current = bar.active();
         try {
