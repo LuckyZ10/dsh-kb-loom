@@ -15,7 +15,21 @@
 
 ## 安装到 DeepSeek Harness
 
-[复制安装提示词或直接安装地址](https://github.com/LuckyZ10/dsh-kb-loom#readme)
+**复制下面整段给 DSH 对话框，按提示批准。** 首次安装无需添加索引。
+
+```text
+请在当前 DSH 安装并启用 KB Loom 0.3.3。只用 plugin_manager 管理插件，先用 list_bundles 查找 dsh-kb-loom，limit 取 100，按 nextOffset 翻页。
+未安装时调用 plugin_manager，参数如下
+{"action":"install_bundle","target":"git+https://github.com/LuckyZ10/dsh-kb-loom.git#35885ac177d52730dd0d076486ba58f6ea3ccddb","enabled":true}
+已装同来源同版本但未启用时用 set_bundle 启用。遇到其他版本或来源请保留现状并提示我在「插件 → 发现」更新。
+保留审批，不卸载、不手改配置、不执行脚本。核实已启用后用 kb_chief 的 status 检查环境。需重启时请说明。工具不可用时请给出「插件 → 我的 → 添加插件」和上面的 target。
+```
+
+**也可以直接安装**　进入「插件 → 我的 → 添加插件」，粘贴下方地址，确认来源为 `LuckyZ10/dsh-kb-loom` 后安装并启用。
+
+```text
+git+https://github.com/LuckyZ10/dsh-kb-loom.git#35885ac177d52730dd0d076486ba58f6ea3ccddb
+```
 
 **首次打开**　发 `/kb status` 自检。点击小书灵或「插件 → 我的 → KB Loom → 设置」。已有可用环境就能直接使用，缺依赖时点击「准备独立环境」。需要 Python 3.11+ 或 [uv](https://docs.astral.sh/uv/)。安装第三方插件会在宿主上运行代码，请核对来源和权限。
 

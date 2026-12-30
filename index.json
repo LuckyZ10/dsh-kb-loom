@@ -12,7 +12,7 @@
       "repository": {
         "url": "https://github.com/LuckyZ10/dsh-kb-loom"
       },
-      "icon": "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/2f4a5e35d406e9fe1bb36a35d5352aaa7430f840/icon.svg",
+      "icon": "https://raw.githubusercontent.com/LuckyZ10/dsh-kb-loom/35885ac177d52730dd0d076486ba58f6ea3ccddb/icon.svg",
       "title": {
         "en": "KB Loom",
         "zh": "KB Loom"
@@ -23,8 +23,19 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798610863,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/LuckyZ10/dsh-kb-loom.git",
+            "commit": "35885ac177d52730dd0d076486ba58f6ea3ccddb"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.1 <0.5.0"
+          }
+        },
+        {
           "version": "0.3.2",
-          "publishTimestamp": 1798602745,
           "source": {
             "type": "git",
             "url": "https://github.com/LuckyZ10/dsh-kb-loom.git",
@@ -32,19 +43,8 @@
           },
           "engines": {
             "dsh": ">=0.4.0-rc.1 <0.5.0"
-          }
-        },
-        {
-          "version": "0.3.1",
-          "source": {
-            "type": "git",
-            "url": "https://github.com/LuckyZ10/dsh-kb-loom.git",
-            "commit": "9659672d43ebf359fcfb19eb66cc84b45353dfdf"
           },
-          "engines": {
-            "dsh": ">=0.4.0-rc.1 <0.5.0"
-          },
-          "publishTimestamp": 1798588628
+          "publishTimestamp": 1798602745
         }
       ]
     }
